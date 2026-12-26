@@ -26,7 +26,7 @@ and screenshots: [the explainer](https://pietroppeter.github.io/claude-artifacts
 ## Build and run
 
 ```sh
-sh deps.sh && nimble install mummy && sh build.sh      # needs libpcre3
+sh deps.sh && sh build.sh      # needs libpcre3
 SPORTELLO_DEV_LOGIN=1 SPORTELLO_DECIDERS=pietroppeter SPORTELLO_AGENTS=claude:tok123 PORT=8091 build/sportello
 # open http://localhost:8091/p/demo/
 nim r tests/tstore.nim

@@ -7,7 +7,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: apt-get update && apt-get install -y --no-install-recommends libpcre3 git
-      - run: sh deps.sh && nimble install -y mummy && sh build.sh
+      - run: sh deps.sh && sh build.sh
       - run: nim r tests/tstore.nim
   e2e:
     runs-on: ubuntu-22.04   # 24.04 has no libpcre3, which nimib's markdown loads
@@ -18,7 +18,7 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: '22' }
       - run: sudo apt-get update && sudo apt-get install -y libpcre3
-      - run: sh deps.sh && nimble install -y mummy && sh build.sh
+      - run: sh deps.sh && sh build.sh
       - run: npm install --no-save playwright@1 && npx playwright install --with-deps chromium
       - run: |
           SPORTELLO_DATA=/tmp/sp SPORTELLO_DEV_LOGIN=1 SPORTELLO_DECIDERS=pietroppeter SPORTELLO_AGENTS=claude:tok123 PORT=8091 build/sportello &

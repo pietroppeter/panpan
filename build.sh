@@ -1,6 +1,6 @@
 #!/bin/sh
 # Build the server and the demo page (which compiles the page client with nim js).
-# Needs: sh deps.sh, nimble install mummy, libpcre3 (for nimib's markdown).
+# Needs: sh deps.sh, libpcre3 (for nimib's markdown).
 set -e
 cd "$(dirname "$0")"
 mkdir -p build

@@ -3,7 +3,7 @@ FROM nimlang/nim:2.2.4 AS build
 RUN apt-get update && apt-get install -y --no-install-recommends libpcre3 git && rm -rf /var/lib/apt/lists/*
 WORKDIR /src
 COPY . .
-RUN sh deps.sh && nimble install -y mummy && sh build.sh
+RUN sh deps.sh && sh build.sh
 
 FROM debian:bookworm-slim
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/*
