@@ -10,14 +10,14 @@ jobs:
       - run: sh deps.sh && nimble install -y mummy && sh build.sh
       - run: nim r tests/tstore.nim
   e2e:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-22.04   # 24.04 has no libpcre3, which nimib's markdown loads
     steps:
       - uses: actions/checkout@v4
       - uses: jiro4989/setup-nim-action@v2
         with: { nim-version: '2.2.4' }
       - uses: actions/setup-node@v4
         with: { node-version: '22' }
-      - run: sudo apt-get install -y libpcre3
+      - run: sudo apt-get update && sudo apt-get install -y libpcre3
       - run: sh deps.sh && nimble install -y mummy && sh build.sh
       - run: npm install --no-save playwright@1 && npx playwright install --with-deps chromium
       - run: |
