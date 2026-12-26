@@ -1,0 +1,27 @@
+name: ci
+on: [push, pull_request]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    container: nimlang/nim:2.2.4
+    steps:
+      - uses: actions/checkout@v4
+      - run: apt-get update && apt-get install -y --no-install-recommends libpcre3 git
+      - run: sh deps.sh && nimble install -y mummy && sh build.sh
+      - run: nim r tests/tstore.nim
+  e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jiro4989/setup-nim-action@v2
+        with: { nim-version: '2.2.4' }
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+      - run: sudo apt-get install -y libpcre3
+      - run: sh deps.sh && nimble install -y mummy && sh build.sh
+      - run: npm install --no-save playwright@1 && npx playwright install --with-deps chromium
+      - run: |
+          SPORTELLO_DATA=/tmp/sp SPORTELLO_DEV_LOGIN=1 SPORTELLO_DECIDERS=pietroppeter SPORTELLO_AGENTS=claude:tok123 PORT=8091 build/sportello &
+          sleep 2
+          node tests/e2e.js http://localhost:8091 tok123
+          node tests/modes.js demo/demo.html

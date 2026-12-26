@@ -1,0 +1,5 @@
+build/
+deps/
+data/
+demo/demo.html
+tests/shots/
