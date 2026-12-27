@@ -1,13 +1,13 @@
-## sportello for nimib: blocks that ask the reader to decide, and talk to the agent that made the page.
+## pantelegrafo for nimib: blocks that ask the reader to decide, and talk to the agent that made the page.
 ##
 ## ```nim
-## import nimib, sportello/blocks
+## import nimib, pantelegrafo/blocks
 ## nbInit
 ## nbDecide("version", "Which version should this release get?", [
 ##   ("1.0.0", "1.0.0", "The API is stable from now on."),
 ##   ("0.9.0", "0.9.0", "One more round of feedback first.")], trecommended = "0.9.0")
 ## nbAsk("notes", "Anything the release notes should say?")
-## nbSportello("release-plan", "Release plan")
+## nbPantelegrafo("release-plan", "Release plan")
 ## nbSave
 ## ```
 ##
@@ -22,7 +22,7 @@ proc inlineMd(md: string): string = markdownToHtml(md).strip.replace("<p>", "").
 
 const
   clientSrc = currentSourcePath().parentDir / "client.nim"
-  clientOut = getTempDir() / "sportello-client.js"
+  clientOut = getTempDir() / "pantelegrafo-client.js"
   clientBuild = staticExec("nim js --hints:off -d:release -o:" & quoteShell(clientOut) & " " & quoteShell(clientSrc))
   clientJs = staticRead(clientOut)
   widgetCss = """
@@ -30,7 +30,7 @@ const
   --sign-soft:#e2e8f6;--ticket:#c8372d;--ticket-soft:#f8e1dd;--light:#f2c230;--light-soft:#fbf0c8;--ok:#2d6b45;
   --ok-soft:#dcefe2;--agent:#5b3c9a;--agent-soft:#ebe4f6;--signfont:"Arial Narrow",system-ui,sans-serif;
   --font:system-ui,sans-serif;--mono:ui-monospace,Menlo,Consolas,monospace}
-/* sportello: decision cards, ask boxes, the dock (client.nim fills them) */
+/* pantelegrafo: decision cards, ask boxes, the dock (client.nim fills them) */
 .sp-decide,.sp-ask{margin:1.3rem 0;padding:.8rem .9rem 1rem;background:var(--form);border:2px solid var(--sign);border-radius:8px;
   box-shadow:4px 4px 0 var(--sign-soft)}
 .sp-tag{display:inline-block;font:700 .78rem/1 var(--signfont);text-transform:uppercase;letter-spacing:.08em;color:#fff;
@@ -81,7 +81,7 @@ body.rv-on .sp-dock{bottom:calc(4.8rem + env(safe-area-inset-bottom))}
   background:var(--light);padding:.3rem 1rem;font:600 1rem var(--signfont)}
 .sp-banner .sp-btn{margin:0;min-height:36px}
 """
-static: doAssert clientJs.len > 1000, "the sportello client did not compile: " & clientBuild
+static: doAssert clientJs.len > 1000, "the pantelegrafo client did not compile: " & clientBuild
 
 type Choice* = tuple[key, label, consequence: string]
 
@@ -101,7 +101,7 @@ newNbBlock(NbDecide):
 
 template nbDecide*(tid, tquestion: string, tchoices: openArray[Choice], trecommended = "", twhy = true) =
   ## A decision for the reader: a question, two to four choices, one recommended. A tap is the
-  ## decision (on a sportello server, only from a decider); the agent reads it and replies here.
+  ## decision (on a pantelegrafo server, only from a decider); the agent reads it and replies here.
   nb.add newNbDecide(id = tid, question = tquestion, choices = @tchoices,
                      recommended = trecommended, why = twhy)
 
@@ -116,15 +116,15 @@ template nbAsk*(tid, tquestion: string, tplaceholder = "") =
   ## An open question for the reader; the answer goes to the agent like a decision does.
   nb.add newNbAsk(id = tid, question = tquestion, placeholder = tplaceholder)
 
-newNbBlock(NbSportello):
+newNbBlock(NbPantelegrafo):
   page: string
   title: string
   toHtml:
-    &"""<div id="sportello" data-page="{esc(blk.page)}" data-title="{esc(blk.title)}" hidden></div><style>{widgetCss}</style><script>{clientJs}</script>"""
+    &"""<div id="pantelegrafo" data-page="{esc(blk.page)}" data-title="{esc(blk.title)}" hidden></div><style>{widgetCss}</style><script>{clientJs}</script>"""
 
-template nbSportello*(tpage, ttitle: string) =
+template nbPantelegrafo*(tpage, ttitle: string) =
   ## Call once, at the end of the page: the page's name on the server, its title, the widgets'
-  ## CSS and the client. The page then works on a sportello server, as a claude.ai artifact
+  ## CSS and the client. The page then works on a pantelegrafo server, as a claude.ai artifact
   ## (declare the `comments` capability) and as a plain file.
-  nb.add newNbSportello(page = tpage, title = ttitle)
+  nb.add newNbPantelegrafo(page = tpage, title = ttitle)
 

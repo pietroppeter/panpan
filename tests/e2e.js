@@ -1,6 +1,6 @@
 // End to end, on a phone screen: a person decides and asks on the page, an agent replies over
 // HTTP and MCP, the replies show up live. Needs a server with dev sign in:
-//   SPORTELLO_DEV_LOGIN=1 SPORTELLO_DECIDERS=pietroppeter SPORTELLO_AGENTS=claude:tok123 PORT=8091 build/sportello
+//   PANTELEGRAFO_DEV_LOGIN=1 PANTELEGRAFO_DECIDERS=pietroppeter PANTELEGRAFO_AGENTS=claude:tok123 PORT=8091 build/pantelegrafo
 //   node tests/e2e.js http://localhost:8091 tok123 [shots dir]
 const { chromium, devices } = require('playwright');
 const [base, token, shots] = [process.argv[2], process.argv[3], process.argv[4]];

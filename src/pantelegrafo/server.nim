@@ -1,35 +1,35 @@
-## sportello: a small Nim server between the people who decide and the agents who make.
+## pantelegrafo: a small Nim server between the people who decide and the agents who make.
 ##
 ## It serves nimib pages. On a page, a person signed in with GitHub can tap a decision, answer a
 ## question, or select some text and ask about it. Everything is one event in the log (store.nim).
 ## An agent reads its inbox (HTTP or MCP), replies in the thread, publishes a new version; the
 ## page shows replies and new versions live over a WebSocket.
 ##
-##   SPORTELLO_DECIDERS=pietroppeter SPORTELLO_AGENTS=claude:secret \
-##   GITHUB_CLIENT_ID=... GITHUB_CLIENT_SECRET=... ./sportello
-##   SPORTELLO_DEV_LOGIN=1 ./sportello     # local: /auth/dev?as=login, no GitHub
+##   PANTELEGRAFO_DECIDERS=pietroppeter PANTELEGRAFO_AGENTS=claude:secret \
+##   GITHUB_CLIENT_ID=... GITHUB_CLIENT_SECRET=... ./pantelegrafo
+##   PANTELEGRAFO_DEV_LOGIN=1 ./pantelegrafo     # local: /auth/dev?as=login, no GitHub
 import std/[os, strutils, json, locks, tables, times, sysrand, uri, base64]
 import std/httpclient except HttpHeaders
 import pkg/mummy
 import store, mcp
 
 let
-  dataDir = absolutePath(getEnv("SPORTELLO_DATA", "data"))
+  dataDir = absolutePath(getEnv("PANTELEGRAFO_DATA", "data"))
   pagesDir = dataDir / "pages"
   port = getEnv("PORT", "8080").parseInt
-  devLogin = getEnv("SPORTELLO_DEV_LOGIN") == "1"
+  devLogin = getEnv("PANTELEGRAFO_DEV_LOGIN") == "1"
   ghId = getEnv("GITHUB_CLIENT_ID")
   ghSecret = getEnv("GITHUB_CLIENT_SECRET")
-  webhook = getEnv("SPORTELLO_WEBHOOK")   # POSTed every event people make (ntfy, a CI dispatch...)
+  webhook = getEnv("PANTELEGRAFO_WEBHOOK")   # POSTed every event people make (ntfy, a CI dispatch...)
 
 var
-  st = openStore(dataDir / "events.jsonl", getEnv("SPORTELLO_DECIDERS"))
+  st = openStore(dataDir / "events.jsonl", getEnv("PANTELEGRAFO_DECIDERS"))
   sessions: Table[string, string]     # cookie token -> GitHub login
   agents: Table[string, string]       # bearer token -> agent name
   agentSeen: Table[string, string]    # agent name -> last time it read its inbox
   states: Table[string, string]       # OAuth state -> page to go back to
   peers: seq[(WebSocket, string)]     # live viewers and their page
-for pair in getEnv("SPORTELLO_AGENTS").split(','):
+for pair in getEnv("PANTELEGRAFO_AGENTS").split(','):
   let kv = pair.split(':', 1)
   if kv.len == 2: agents[kv[1].strip] = kv[0].strip
 createDir(pagesDir)
@@ -152,7 +152,7 @@ proc githubLogin(code: string): string =
     multipart = nil, body = encodeQuery({"client_id": ghId, "client_secret": ghSecret, "code": code})))
   let access = tok{"access_token"}.getStr
   if access == "": return ""
-  c.headers = httpclient.newHttpHeaders({"Authorization": "Bearer " & access, "User-Agent": "sportello",
+  c.headers = httpclient.newHttpHeaders({"Authorization": "Bearer " & access, "User-Agent": "pantelegrafo",
                               "Accept": "application/vnd.github+json"})
   parseJson(c.getContent("https://api.github.com/user")){"login"}.getStr
 
@@ -180,7 +180,7 @@ proc handlerImpl(req: Request) =
         let n = f.splitFile.name
         items.add "<li><a href=\"/p/" & n & "/\">" & n & "</a></li>"
       req.reply(200, "<!doctype html><meta charset=utf-8><meta name=viewport content=\"width=device-width\">" &
-        "<title>sportello</title><h1>sportello</h1><ul>" & items & "</ul>", "text/html; charset=utf-8")
+        "<title>pantelegrafo</title><h1>pantelegrafo</h1><ul>" & items & "</ul>", "text/html; charset=utf-8")
     elif path.startsWith("/p/"):
       let page = pageName(path, "/p/")
       if not path.endsWith("/"): req.redirect("/p/" & page & "/"); return
@@ -287,8 +287,8 @@ proc wsHandler(ws: WebSocket, event: WebSocketEvent, message: Message) {.gcsafe.
           if peers[i][0] == ws: peers.delete(i)
 
 when isMainModule:
-  for f in walkFiles(getEnv("SPORTELLO_SEED", "demo") / "*.html"):   # pages to start with
+  for f in walkFiles(getEnv("PANTELEGRAFO_SEED", "demo") / "*.html"):   # pages to start with
     if not fileExists(pagesDir / f.extractFilename): copyFile(f, pagesDir / f.extractFilename)
-  echo "sportello on http://localhost:", port, " data in ", dataDir,
+  echo "pantelegrafo on http://localhost:", port, " data in ", dataDir,
        (if devLogin: " (dev sign in on)" else: "")
   newServer(handler, wsHandler, workerThreads = 16).serve(Port(port))

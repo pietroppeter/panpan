@@ -1,8 +1,8 @@
 ## The rules of the log, without HTTP: nim r tests/tstore.nim
 import std/[os, json, tables, strutils]
-import ../src/sportello/store
+import ../src/pantelegrafo/store
 
-let f = getTempDir() / "sportello-test.jsonl"
+let f = getTempDir() / "pantelegrafo-test.jsonl"
 removeFile f
 var s = openStore(f, "pietroppeter,demo=ann+bob")
 doAssert s.roleOf("any", "PietroPPeter") == rDecider
