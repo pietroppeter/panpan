@@ -21,7 +21,7 @@ jobs:
       - run: sh deps.sh && sh build.sh
       - run: npm install --no-save playwright@1 && npx playwright install --with-deps chromium
       - run: |
-          SPORTELLO_DATA=/tmp/sp SPORTELLO_DEV_LOGIN=1 SPORTELLO_DECIDERS=pietroppeter SPORTELLO_AGENTS=claude:tok123 PORT=8091 build/sportello &
+          PANTELEGRAFO_DATA=/tmp/sp PANTELEGRAFO_DEV_LOGIN=1 PANTELEGRAFO_DECIDERS=pietroppeter PANTELEGRAFO_AGENTS=claude:tok123 PORT=8091 build/pantelegrafo &
           sleep 2
           node tests/e2e.js http://localhost:8091 tok123
           node tests/modes.js demo/demo.html

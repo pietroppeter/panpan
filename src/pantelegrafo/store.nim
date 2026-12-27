@@ -1,4 +1,4 @@
-## The sportello log: everything that happens on a page is one event, appended to one JSON-lines
+## The pantelegrafo log: everything that happens on a page is one event, appended to one JSON-lines
 ## file. A person's comment, a decision, an answer, an agent's reply, a new version of the page.
 ## The file is the database: easy to read, to back up, to commit to a repo, to grep.
 ##

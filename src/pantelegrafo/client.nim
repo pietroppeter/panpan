@@ -1,7 +1,7 @@
-## sportello's page side, compiled with `nim js` and inlined in the nimib page. One page, three
+## pantelegrafo's page side, compiled with `nim js` and inlined in the nimib page. One page, three
 ## places it can be read, one way to act in each:
 ##
-## - served by a sportello server: sign in with GitHub, every tap is an event, an agent's replies
+## - served by a pantelegrafo server: sign in with GitHub, every tap is an event, an agent's replies
 ##   come back live (WebSocket) under the block they answer;
 ## - as a claude.ai artifact: every tap is a comment sent to Claude, which wakes the chat that
 ##   published the page; the reply shows in the artifact's own comment thread;
@@ -70,7 +70,7 @@ proc el(tag: string, cls = "", text = ""): Element =
 
 type Mode = enum mOffline, mClaude, mServer
 
-let cfg = document.getElementById("sportello")
+let cfg = document.getElementById("pantelegrafo")
 let page = $cfg.dataset("page")
 let pageTitle = $cfg.dataset("title")
 var
@@ -85,12 +85,12 @@ var
   pending: Range          # the selection "Ask about this" is for
 
 proc load() =
-  let saved = $lsGet(cstring("sportello:" & page))
+  let saved = $lsGet(cstring("pantelegrafo:" & page))
   outbox = @[]
   if saved.startsWith("["):
     try: outbox = parseJson(saved).getElems
     except: outbox = @[]
-proc keep() = lsSet(cstring("sportello:" & page), cstring($(%outbox)))
+proc keep() = lsSet(cstring("pantelegrafo:" & page), cstring($(%outbox)))
 
 # ------------------------------------------------------------------------------------ the dock
 

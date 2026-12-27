@@ -1,6 +1,6 @@
 ## The smallest MCP server that works: JSON-RPC over one HTTP POST (the "Streamable HTTP"
 ## transport, answering with plain JSON, never a stream). Enough for `claude mcp add --transport
-## http sportello https://.../mcp --header "Authorization: Bearer ..."`.
+## http pantelegrafo https://.../mcp --header "Authorization: Bearer ..."`.
 import std/json
 
 type ToolSet* = object
@@ -48,7 +48,7 @@ proc handleMcp*(body: string, t: ToolSet): (int, string) =
   of "initialize":
     (200, $rpc(id, %*{"protocolVersion": msg{"params"}{"protocolVersion"}.getStr("2025-06-18"),
       "capabilities": {"tools": {}},
-      "serverInfo": {"name": "sportello", "version": "0.1.0"},
+      "serverInfo": {"name": "pantelegrafo", "version": "0.1.0"},
       "instructions": "People review pages here and take decisions. Read inbox or open_threads, reply in threads, publish new versions. Never decide for them."}))
   of "ping": (200, $rpc(id, newJObject()))
   of "tools/list": (200, $rpc(id, %*{"tools": tools}))

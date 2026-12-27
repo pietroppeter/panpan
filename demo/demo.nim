@@ -1,8 +1,8 @@
-## A small page to try sportello with: two decisions, one question, some text to select.
+## A small page to try pantelegrafo with: two decisions, one question, some text to select.
 ## nim r demo/demo.nim   (writes demo/demo.html, which the server serves at /p/demo/)
 import std/[os, json]
 import nimib
-import sportello/blocks
+import pantelegrafo/blocks
 
 nbInit
 nb.doc.filename = currentSourcePath().parentDir / "demo.html"
@@ -39,5 +39,5 @@ nbDecide("announce", "Where should the agent announce it?", [
   ("none", "Nowhere yet", "Tag the release only; announce it after a week of use.")], "forum")
 nbAsk("notes", "Anything the release notes should say that the changelog does not?",
       "e.g. thank the person who reported the alias bug")
-nbSportello("demo", "Release plan for yamly 1.0")
+nbPantelegrafo("demo", "Release plan for yamly 1.0")
 nbSave

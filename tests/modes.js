@@ -1,4 +1,4 @@
-// The same page outside a sportello server: as a claude.ai artifact (window.claude mocked with
+// The same page outside a pantelegrafo server: as a claude.ai artifact (window.claude mocked with
 // the `comments` capability's shape) and as a plain file (notes kept, copied for a chat).
 //   node tests/modes.js seed/demo.html
 const { chromium, devices } = require('playwright');
