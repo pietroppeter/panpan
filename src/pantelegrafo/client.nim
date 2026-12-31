@@ -60,6 +60,7 @@ proc toggleCls(e: Element, c: cstring, on: bool) {.importjs: "#.classList.toggle
 proc hidden(e: Element): bool {.importjs: "#.hidden".}
 proc surround(r: Range, e: Element) {.importjs: "#.surroundContents(#)".}
 proc setTimeout(cb: proc(), ms: int) {.importjs: "setTimeout(#, #)".}
+proc minutesSince(iso: cstring): float {.importjs: "((Date.now() - Date.parse(#)) / 60000)".}
 
 proc el(tag: string, cls = "", text = ""): Element =
   result = document.createElement(tag)
@@ -117,12 +118,34 @@ proc openThreadsCount(): int =
     if e["role"].getStr != "agent" and e["kind"].getStr notin ["reply", "version"] and
        not answered.hasKey($e["seq"].getInt): inc result
 
+proc agentAwake(): bool =
+  ## an agent read its inbox in the last 10 minutes (it long-polls, so a live one shows every minute)
+  for name, at in agents:
+    if minutesSince(cstring(at.getStr)) < 10: return true
+
+proc waitLine(): string =
+  if agentAwake(): "waiting for the agent…"
+  else: "no agent is connected right now: it will see this the next time it checks (" & agentLine() & ")"
+
+proc unansweredBlocks(): int =
+  ## decision and question blocks nobody has answered yet
+  for blk in document.querySelectorAll(".sp-decide, .sp-ask"):
+    let id = $blk.dataset("spId")
+    var done = false
+    for e in events:
+      if e["ref"].getStr == id and e["kind"].getStr in ["decision", "answer"]: done = true
+    if not done: inc result
+
 proc renderDock() =
   case mode
   of mServer:
     let n = openThreadsCount()
-    dockBtn.textContent = cstring(if me == "": "Sign in" else: "@" & me &
-      (if n > 0: " · " & $n & " waiting" else: " · all answered"))
+    let todo = unansweredBlocks()
+    var parts: seq[string]
+    if todo > 0: parts.add $todo & " for you"
+    if n > 0: parts.add $n & (if agentAwake(): " waiting for the agent" else: " waiting, no agent connected")
+    if parts.len == 0: parts.add "all answered"
+    dockBtn.textContent = cstring(if me == "": "Sign in" else: "@" & me & " · " & parts.join(" · "))
   of mClaude: dockBtn.textContent = "Talking to Claude"
   of mOffline:
     dockBtn.textContent = cstring(if outbox.len == 0: "Notes" else: "Copy " & $outbox.len & " for chat")
@@ -181,7 +204,7 @@ proc renderServer() =
       status.appendChild el("div", "sp-who", (if last["kind"].getStr == "decision": "Decided by " else: "Answered by ") & whoLine(last))
       if last["kind"].getStr == "answer": status.appendChild el("div", "sp-text", last["text"].getStr)
       renderReplies(status, last)
-      if threadOf(last["seq"].getInt).len == 0: status.appendChild el("div", "sp-wait", "waiting for the agent…")
+      if threadOf(last["seq"].getInt).len == 0: status.appendChild el("div", "sp-wait", waitLine())
   # the panel: every thread, newest first
   panel.innerHTML = ""
   let head = el("div", "sp-panel-head")
@@ -256,6 +279,10 @@ proc startServer(meJson: JsonNode) {.async.} =
   document.body.classList.add("sp-live")
   renderServer()
   connect()
+  proc tick() =
+    renderServer()        # "no agent connected" appears when an agent stops checking
+    setTimeout(tick, 60_000)
+  setTimeout(tick, 60_000)
 
 proc postEvent(j: JsonNode, status: Element): Future[bool] {.async.} =
   if me == "":
