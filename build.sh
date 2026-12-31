@@ -4,5 +4,5 @@
 set -e
 cd "$(dirname "$0")"
 mkdir -p build
-nim c -d:release --threads:on --mm:orc -o:build/pantelegrafo src/pantelegrafo/server.nim
+nim c -d:release -d:ssl --threads:on --mm:orc -o:build/pantelegrafo src/pantelegrafo/server.nim
 nim r -d:release demo/demo.nim

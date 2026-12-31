@@ -238,7 +238,10 @@ proc handlerImpl(req: Request) =
           back = states.getOrDefault(req.queryParams["state"])
           states.del(req.queryParams["state"])
       if back == "": req.fail(400, "unknown sign in attempt"); return
-      let who = githubLogin(req.queryParams["code"])
+      var who = ""
+      try: who = githubLogin(req.queryParams["code"])
+      except CatchableError as e:
+        req.fail(502, "could not reach GitHub: " & e.msg); return
       if who == "": req.fail(403, "GitHub said no"); return
       req.startSession(who, back)
     elif path == "/auth/dev" and devLogin:
