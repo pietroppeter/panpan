@@ -35,7 +35,7 @@ node tests/e2e.js http://localhost:8091 tok123 && node tests/modes.js demo/demo.
 ```
 
 Settings (environment): `PANTELEGRAFO_DATA` (default `./data`), `PANTELEGRAFO_SEED` (pages copied in at
-start, default `./demo`), `PORT`, `PANTELEGRAFO_DECIDERS` (`login` for every page, or `page=a+b,...`),
+start, default `./demo`), `PORT`, `HOST` (default `0.0.0.0`), `PANTELEGRAFO_DECIDERS` (`login` for every page, or `page=a+b,...`),
 `PANTELEGRAFO_AGENTS` (`name:token,...`), `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` (a GitHub OAuth
 app whose callback is `https://<host>/auth/callback`), `PANTELEGRAFO_WEBHOOK` (a URL that gets a POST
 for each event people make), `PANTELEGRAFO_DEV_LOGIN=1` (local only: sign in as anyone).

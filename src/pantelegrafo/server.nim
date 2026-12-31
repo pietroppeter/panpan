@@ -17,6 +17,7 @@ let
   dataDir = absolutePath(getEnv("PANTELEGRAFO_DATA", "data"))
   pagesDir = dataDir / "pages"
   port = getEnv("PORT", "8080").parseInt
+  address = getEnv("HOST", "0.0.0.0")  # Mummy defaults to localhost, unreachable from outside a container
   devLogin = getEnv("PANTELEGRAFO_DEV_LOGIN") == "1"
   ghId = getEnv("GITHUB_CLIENT_ID")
   ghSecret = getEnv("GITHUB_CLIENT_SECRET")
@@ -291,4 +292,4 @@ when isMainModule:
     if not fileExists(pagesDir / f.extractFilename): copyFile(f, pagesDir / f.extractFilename)
   echo "pantelegrafo on http://localhost:", port, " data in ", dataDir,
        (if devLogin: " (dev sign in on)" else: "")
-  newServer(handler, wsHandler, workerThreads = 16).serve(Port(port))
+  newServer(handler, wsHandler, workerThreads = 16).serve(Port(port), address)
