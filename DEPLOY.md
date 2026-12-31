@@ -6,7 +6,7 @@ For `pantelegrafo.pietroppeter.xyz` (any host works: replace it below). Every st
 2. **GitHub OAuth app.** https://github.com/settings/applications/new
    - Application name: `pantelegrafo`
    - Homepage URL: `https://pantelegrafo.pietroppeter.xyz`
-   - Authorization callback URL: `https://pantelegrafo.pietroppeter.xyz/auth/callback`
+   - Redirect URI (older forms call it "Authorization callback URL"; leave wildcard matching off): `https://pantelegrafo.pietroppeter.xyz/auth/callback`
    - Register, then *Generate a new client secret*. Keep the client ID and the secret for step 3.
    It needs no scopes: pantelegrafo only asks GitHub who you are.
 3. **Disco project.** In Disco, add a project from this repository (`pietroppeter/pantelegrafo`; give
