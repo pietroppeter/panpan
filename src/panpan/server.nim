@@ -1,45 +1,50 @@
-## pantelegrafo: a small Nim server between the people who decide and the agents who make.
+## panpan: a small Nim server between the people who decide and the agents who make.
 ##
 ## It serves nimib pages. On a page, a person signed in with GitHub can tap a decision, answer a
 ## question, or select some text and ask about it. Everything is one event in the log (store.nim).
 ## An agent reads its inbox (HTTP or MCP), replies in the thread, publishes a new version; the
 ## page shows replies and new versions live over a WebSocket.
 ##
-##   PANTELEGRAFO_DECIDERS=pietroppeter PANTELEGRAFO_AGENTS=claude:secret \
-##   GITHUB_CLIENT_ID=... GITHUB_CLIENT_SECRET=... ./pantelegrafo
-##   PANTELEGRAFO_DEV_LOGIN=1 ./pantelegrafo     # local: /auth/dev?as=login, no GitHub
+##   PANPAN_DECIDERS=pietroppeter PANPAN_AGENTS=claude:secret \
+##   GITHUB_CLIENT_ID=... GITHUB_CLIENT_SECRET=... ./panpan
+##   PANPAN_DEV_LOGIN=1 ./panpan     # local: /auth/dev?as=login, no GitHub
 import std/[os, strutils, json, locks, tables, times, sysrand, uri, base64]
 import std/httpclient except HttpHeaders
 import pkg/mummy
 import store, mcp, issues
 
+proc setting(name: string, default = ""): string =
+  ## PANPAN_<name>, or the name it had before the rename (PANTELEGRAFO_<name>), so a running deploy
+  ## keeps its settings
+  getEnv("PANPAN_" & name, getEnv("PANTELEGRAFO_" & name, default))
+
 let
-  dataDir = absolutePath(getEnv("PANTELEGRAFO_DATA", "data"))
+  dataDir = absolutePath(setting("DATA", "data"))
   pagesDir = dataDir / "pages"
   port = getEnv("PORT", "8080").parseInt
   address = getEnv("HOST", "0.0.0.0")  # Mummy defaults to localhost, unreachable from outside a container
-  devLogin = getEnv("PANTELEGRAFO_DEV_LOGIN") == "1"
+  devLogin = setting("DEV_LOGIN") == "1"
   ghId = getEnv("GITHUB_CLIENT_ID")
   ghSecret = getEnv("GITHUB_CLIENT_SECRET")
-  webhook = getEnv("PANTELEGRAFO_WEBHOOK")   # POSTed every event people make (ntfy, a CI dispatch...)
-  issueRepos = parseRepos(getEnv("PANTELEGRAFO_ISSUES"))   # page -> repo where reviews become issues
-  issueToken = getEnv("PANTELEGRAFO_GITHUB_TOKEN")
-  githubApi = getEnv("PANTELEGRAFO_GITHUB_API", "https://api.github.com")   # tests point it at a mock
+  webhook = setting("WEBHOOK")   # POSTed every event people make (ntfy, a CI dispatch...)
+  issueRepos = parseRepos(setting("ISSUES"))   # page -> repo where reviews become issues
+  issueToken = setting("GITHUB_TOKEN")
+  githubApi = setting("GITHUB_API", "https://api.github.com")   # tests point it at a mock
   issuesFile = dataDir / "issues.json"
 
 var
-  st = openStore(dataDir / "events.jsonl", getEnv("PANTELEGRAFO_DECIDERS"))
+  st = openStore(dataDir / "events.jsonl", setting("DECIDERS"))
   sessions: Table[string, string]     # cookie token -> GitHub login
   agents: Table[string, string]       # bearer token -> agent name
   agentSeen: Table[string, string]    # agent name -> last time it read its inbox
   states: Table[string, string]       # OAuth state -> page to go back to
   peers: seq[(WebSocket, string)]     # live viewers and their page
-  publicUrl = getEnv("PANTELEGRAFO_URL")   # for links in issues; else taken from the first request
+  publicUrl = setting("URL")   # for links in issues; else taken from the first request
   issueOf: Table[string, IssueRef]     # thread key -> its issue
   keyOf: Table[int, string]           # seq of a thread's first event -> thread key
   issueJobs: Channel[Job]
   handlers: Table[string, JsonNode]   # page -> {label, url, by, at}: who answers taps on it
-for pair in getEnv("PANTELEGRAFO_AGENTS").split(','):
+for pair in setting("AGENTS").split(','):
   let kv = pair.split(':', 1)
   if kv.len == 2: agents[kv[1].strip] = kv[0].strip
 createDir(pagesDir)
@@ -238,17 +243,18 @@ proc agentTools(name: string): ToolSet =
 
 # ---------------------------------------------------------------------------------- GitHub sign in
 
-proc githubLogin(code: string): string =
+proc githubLogin(code, redirectUri: string): string =
   ## the OAuth web flow, server side: this is the step a static page cannot do
   ## (GitHub's token endpoint has no CORS and wants the client secret)
   let c = newHttpClient(timeout = 8000)
   defer: c.close
   c.headers = httpclient.newHttpHeaders({"Accept": "application/json"})
   let tok = parseJson(c.postContent("https://github.com/login/oauth/access_token",
-    multipart = nil, body = encodeQuery({"client_id": ghId, "client_secret": ghSecret, "code": code})))
+    multipart = nil, body = encodeQuery(@[("client_id", ghId), ("client_secret", ghSecret), ("code", code)] &
+                                       (if redirectUri != "": @[("redirect_uri", redirectUri)] else: @[]))))
   let access = tok{"access_token"}.getStr
   if access == "": return ""
-  c.headers = httpclient.newHttpHeaders({"Authorization": "Bearer " & access, "User-Agent": "pantelegrafo",
+  c.headers = httpclient.newHttpHeaders({"Authorization": "Bearer " & access, "User-Agent": "panpan",
                               "Accept": "application/vnd.github+json"})
   parseJson(c.getContent("https://api.github.com/user")){"login"}.getStr
 
@@ -267,6 +273,9 @@ proc pageName(path, prefix: string): string =
   result = path[prefix.len..^1].split('/')[0]
   if not validPage(result): raise newException(RuleError, "bad page name")
 
+proc hostUrl(req: Request): string =
+  (if req.headers["X-Forwarded-Proto"] == "https": "https://" else: "http://") & req.headers["Host"]
+
 proc handlerImpl(req: Request) =
   let path = req.path
   {.cast(gcsafe).}:
@@ -279,7 +288,7 @@ proc handlerImpl(req: Request) =
         let n = f.splitFile.name
         items.add "<li><a href=\"/p/" & n & "/\">" & n & "</a></li>"
       req.reply(200, "<!doctype html><meta charset=utf-8><meta name=viewport content=\"width=device-width\">" &
-        "<title>pantelegrafo</title><h1>pantelegrafo</h1><ul>" & items & "</ul>", "text/html; charset=utf-8")
+        "<title>panpan</title><h1>panpan</h1><ul>" & items & "</ul>", "text/html; charset=utf-8")
     elif path.startsWith("/p/"):
       let page = pageName(path, "/p/")
       if not path.endsWith("/"): req.redirect("/p/" & page & "/"); return
@@ -332,10 +341,11 @@ proc handlerImpl(req: Request) =
       let back = safeBack(req.queryParams["back"])
       if ghId == "": req.fail(501, "GitHub sign in is not configured"); return
       let s = token()
+      let cb = hostUrl(req) & "/auth/callback"   # this host's own: the app may serve several (old and new name)
       {.cast(gcsafe).}:
-        withLock st.lock: states[s] = back
+        withLock st.lock: states[s] = back & "\n" & cb
       req.redirect("https://github.com/login/oauth/authorize?" & encodeQuery(
-        {"client_id": ghId, "state": s, "allow_signup": "false"}))   # no scope: public identity only
+        {"client_id": ghId, "state": s, "allow_signup": "false", "redirect_uri": cb}))   # no scope: public identity only
     elif path == "/auth/callback":
       var back = ""
       {.cast(gcsafe).}:
@@ -343,8 +353,11 @@ proc handlerImpl(req: Request) =
           back = states.getOrDefault(req.queryParams["state"])
           states.del(req.queryParams["state"])
       if back == "": req.fail(400, "unknown sign in attempt"); return
+      let parts = back.split('\n', 1)
+      back = parts[0]
+      let cb = (if parts.len == 2: parts[1] else: "")
       var who = ""
-      try: who = githubLogin(req.queryParams["code"])
+      try: who = githubLogin(req.queryParams["code"], cb)
       except CatchableError as e:
         req.fail(502, "could not reach GitHub: " & e.msg); return
       if who == "": req.fail(403, "GitHub said no"); return
@@ -400,9 +413,14 @@ proc wsHandler(ws: WebSocket, event: WebSocketEvent, message: Message) {.gcsafe.
           if peers[i][0] == ws: peers.delete(i)
 
 when isMainModule:
-  for f in walkFiles(getEnv("PANTELEGRAFO_SEED", "demo") / "*.html"):   # pages to start with
-    if not fileExists(pagesDir / f.extractFilename): copyFile(f, pagesDir / f.extractFilename)
-  echo "pantelegrafo on http://localhost:", port, " data in ", dataDir,
+  for f in walkFiles(setting("SEED", "demo") / "*.html"):   # pages to start with
+    # a shipped page is refreshed on every deploy, unless an agent has published its own version
+    let name = f.splitFile.name
+    var published = false
+    for e in st.events:
+      if e.page == name and e.kind == kVersion: published = true
+    if not published or not fileExists(pagesDir / f.extractFilename): copyFile(f, pagesDir / f.extractFilename)
+  echo "panpan on http://localhost:", port, " data in ", dataDir,
        (if devLogin: " (dev sign in on)" else: "")
   issueJobs.open()
   var worker: Thread[void]

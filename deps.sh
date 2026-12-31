@@ -1,9 +1,9 @@
 #!/bin/sh
 # Fetches nimib, Mummy and their dependencies at pinned commits into
-# $PANTELEGRAFO_DEPS (default ./deps, not committed); config.nims puts them on the path.
+# $PANPAN_DEPS (default ./deps, not committed); config.nims puts them on the path.
 set -e
 here=$(cd "$(dirname "$0")" && pwd)
-deps=${PANTELEGRAFO_DEPS:-$here/deps}
+deps=${PANPAN_DEPS:-$here/deps}
 mkdir -p "$deps"
 while read -r name repo commit; do
   d="$deps/$name"

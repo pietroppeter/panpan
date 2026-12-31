@@ -1,5 +1,5 @@
 // Reviews become GitHub issues, with no agent: a fake GitHub API records what the server sends.
-// Starts its own mock and server:   node tests/issues.js build/pantelegrafo
+// Starts its own mock and server:   node tests/issues.js build/panpan
 const { chromium, devices } = require('playwright');
 const http = require('http');
 const { spawn } = require('child_process');
@@ -25,9 +25,9 @@ const mock = http.createServer((req, res) => {
   await new Promise(r => mock.listen(8095, r));
   const data = fs.mkdtempSync(path.join(os.tmpdir(), 'pt-issues-'));
   const server = spawn(process.argv[2], [], { stdio: 'inherit', env: { ...process.env, PORT: '8094',
-    PANTELEGRAFO_DATA: data, PANTELEGRAFO_DEV_LOGIN: '1', PANTELEGRAFO_DECIDERS: 'pietroppeter',
-    PANTELEGRAFO_AGENTS: 'claude:tok123', PANTELEGRAFO_ISSUES: 'demo=octo/reviews',
-    PANTELEGRAFO_GITHUB_TOKEN: 'ghtest', PANTELEGRAFO_GITHUB_API: 'http://localhost:8095' } });
+    PANPAN_DATA: data, PANPAN_DEV_LOGIN: '1', PANPAN_DECIDERS: 'pietroppeter',
+    PANPAN_AGENTS: 'claude:tok123', PANPAN_ISSUES: 'demo=octo/reviews',
+    PANPAN_GITHUB_TOKEN: 'ghtest', PANPAN_GITHUB_API: 'http://localhost:8095' } });
   try {
     await sleep(1500);
     const base = 'http://localhost:8094';

@@ -1,8 +1,8 @@
 ## GitHub issues from reviews, without an agent: the server opens one issue per thread and adds
 ## every reply in it as an issue comment. Deterministic: the same event gives the same issue text.
 ##
-##   PANTELEGRAFO_ISSUES=demo=pietroppeter/pantelegrafo,*=pietroppeter/nimib   page -> repo ("*" = any page)
-##   PANTELEGRAFO_GITHUB_TOKEN=github_pat_...   a fine-grained token with Issues: read and write
+##   PANPAN_ISSUES=demo=pietroppeter/panpan,*=pietroppeter/nimib   page -> repo ("*" = any page)
+##   PANPAN_GITHUB_TOKEN=github_pat_...   a fine-grained token with Issues: read and write
 ##                                               on those repos, and nothing else
 ##
 ## A thread is a decision or question block (every tap on it lands in the same issue) or a
@@ -77,12 +77,12 @@ proc bodyFor*(e: Event, question, pageUrl: string): string =
   of kVersion:
     result = who & " published a new version: " & e.text & "\n"
   if pageUrl != "": result.add "\n[On the page](" & pageUrl & ")"
-  result.add "\n\n<sub>Sent by pantelegrafo: replies on the page show up here, and the other way round is not wired yet.</sub>"
+  result.add "\n\n<sub>Sent by panpan: replies on the page show up here, and the other way round is not wired yet.</sub>"
 
 proc github*(api, token, meth, path: string, body: JsonNode): JsonNode =
   let c = newHttpClient(timeout = 10_000)
   defer: c.close
-  c.headers = newHttpHeaders({"Authorization": "Bearer " & token, "User-Agent": "pantelegrafo",
+  c.headers = newHttpHeaders({"Authorization": "Bearer " & token, "User-Agent": "panpan",
                               "Accept": "application/vnd.github+json", "Content-Type": "application/json"})
   let r = c.request(api & path, httpMethod = meth, body = $body)
   if not r.code.is2xx: raise newException(IOError, "GitHub " & $r.code & ": " & r.body.short(200))
