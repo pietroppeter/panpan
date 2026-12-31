@@ -13,6 +13,15 @@ import std/httpclient except HttpHeaders
 import pkg/mummy
 import store, mcp, issues
 
+const logoSvg = staticRead("../../logo.svg")   # the mark: a VHF radio, Bubble Star's box and star with an antenna
+
+proc withIcon(html: string): string =
+  ## A page without an icon of its own gets pan-pan's.
+  if "rel=\"icon\"" in html or "rel=icon" in html: return html
+  let link = "<link rel=\"icon\" href=\"/favicon.svg\" type=\"image/svg+xml\">"
+  let at = html.find("<head>")
+  if at >= 0: html[0 ..< at + 6] & link & html[at + 6 .. ^1] else: link & html
+
 proc setting(name: string, default = ""): string =
   ## PANPAN_<name>, or the name it had before the rename (PANTELEGRAFO_<name>), so a running deploy
   ## keeps its settings
@@ -288,13 +297,18 @@ proc handlerImpl(req: Request) =
         let n = f.splitFile.name
         items.add "<li><a href=\"/p/" & n & "/\">" & n & "</a></li>"
       req.reply(200, "<!doctype html><meta charset=utf-8><meta name=viewport content=\"width=device-width\">" &
-        "<title>panpan</title><h1>panpan</h1><ul>" & items & "</ul>", "text/html; charset=utf-8")
+        "<link rel=\"icon\" href=\"/favicon.svg\" type=\"image/svg+xml\"><title>panpan</title><h1>panpan</h1><ul>" & items & "</ul>", "text/html; charset=utf-8")
+    elif path == "/favicon.svg" or path == "/favicon.ico":
+      var h: HttpHeaders
+      h["Content-Type"] = "image/svg+xml"
+      h["Cache-Control"] = "public, max-age=86400"
+      req.respond(200, h, logoSvg)
     elif path.startsWith("/p/"):
       let page = pageName(path, "/p/")
       if not path.endsWith("/"): req.redirect("/p/" & page & "/"); return
       let f = pagesDir / page & ".html"
       if not fileExists(f): req.fail(404, "no such page"); return
-      req.reply(200, readFile(f), "text/html; charset=utf-8")
+      req.reply(200, withIcon(readFile(f)), "text/html; charset=utf-8")
 
     # people: who am I, what happened on a page, do something
     elif path == "/api/me":
