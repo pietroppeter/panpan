@@ -1,4 +1,4 @@
-# pan-pan
+# <img src="logo.svg" alt="" width="40" align="top"> pan-pan
 
 *A page that talks back.* **pan-pan** (`panpan` in code) is the radio call a boat makes when it needs
 help but nobody is in danger: one level below mayday. That is this, between the person who decides and
@@ -8,6 +8,10 @@ phone, the agent gets it at once, replies under the block, and publishes the nex
 
 The idea, the design principles (taken from [artifacts.boo](https://github.com/micthiesen/artifacts.boo))
 and screenshots: [the explainer](https://pietroppeter.github.io/claude-artifacts/sportello/).
+
+The mark is a VHF radio: [Bubble Star](https://github.com/pietroppeter/narry)'s box and asterisk, with an
+antenna where the speech bubble has its tail ([`logo.svg`](logo.svg), a 24 by 24 line icon, stroke 2).
+The server serves it as the favicon of every page that has none of its own.
 
 ## Parts
 
