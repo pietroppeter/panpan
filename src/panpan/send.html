@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Send a review</title>
+<style>
+:root{--paper:#f7f3ea;--form:#fffdf7;--ink:#1c1d21;--muted:#5f5c55;--line:#b9b09c;--sign:#1d3f8f;--on:#fff;--bad:#a82a20}
+@media (prefers-color-scheme:dark){:root{--paper:#15181d;--form:#1e2229;--ink:#ece8df;--muted:#a9a59b;--line:#4a4f58;--sign:#9db8f5;--on:#15181d;--bad:#ff9d92}}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;background:var(--paper);color:var(--ink);font:17px/1.5 system-ui,sans-serif;-webkit-text-size-adjust:100%}
+main{max-width:42rem;margin:0 auto;padding:1.2rem 1rem 3rem}
+h1{font-size:1.6rem;line-height:1.2;margin:.2rem 0 .6rem}
+label{display:block;font-weight:600;margin:1rem 0 .3rem}
+input,textarea{display:block;width:100%;font:16px/1.45 system-ui,sans-serif;color:var(--ink);background:var(--form);border:1px solid var(--line);border-radius:6px;padding:.55rem .65rem}
+textarea{height:45vh;min-height:12rem;resize:vertical}
+button{font:600 1.05rem system-ui,sans-serif;min-height:48px;padding:0 1.2rem;border:0;border-radius:6px;background:var(--sign);color:var(--on);cursor:pointer}
+button:disabled{opacity:.6}
+.plain{background:none;color:var(--sign);padding:0;min-height:44px;font-weight:400;font-size:1rem;text-decoration:underline}
+.go{margin:1.1rem 0 .4rem}.muted{color:var(--muted)}.bad{color:var(--bad);font-weight:600}
+a{color:var(--sign)}
+</style>
+</head>
+<body>
+<main data-site="{{site}}" data-repo="{{repo}}">
+<h1 id="head">Send your review</h1>
+<div id="empty" hidden><p>There is no review here yet. On a page of {{site}}, open the bubble with a star, write a comment and press <b>Send</b>.</p></div>
+<div id="form" hidden>
+<p>It becomes a <b>public issue</b> on GitHub, in <a href="https://github.com/{{repo}}/issues" target="_blank" rel="noopener">{{repo}}</a>, and says who sent it. You can still change the text.</p>
+<label for="title">Title</label><input id="title" maxlength="150">
+<label for="text">Review</label><textarea id="text" spellcheck="false"></textarea>
+<p class="go"><button id="go" type="button"></button></p>
+<p class="muted" id="who"></p>
+</div>
+<p id="said" role="status"></p>
+</main>
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); }, site = document.querySelector('main').dataset.site;
+  var KEY = 'panpan-send:' + site, back = '/send/' + site + '/', me = {};
+  function keep() { try { localStorage.setItem(KEY, JSON.stringify({ title: $('title').value, text: $('text').value })); return true; } catch (e) { return false; } }
+  // the review comes after the #, which the browser sends to nobody. It is kept in this browser while the reader signs in
+  var got = new URLSearchParams(location.hash.slice(1)), draft = null;
+  if (got.get('review')) {
+    draft = { title: got.get('title') || 'Review', text: got.get('review') };
+  } else try { draft = JSON.parse(localStorage.getItem(KEY)); } catch (e) {}
+  $('empty').hidden = !!draft; $('form').hidden = !draft;
+  if (!draft) return;
+  $('title').value = draft.title; $('text').value = draft.text;
+  if (keep()) history.replaceState(null, '', back);   // else the address goes on holding it
+  $('title').oninput = $('text').oninput = keep;
+  function say(text, bad) { $('said').textContent = text; $('said').className = bad ? 'bad' : ''; }
+  function show() {
+    $('go').textContent = me.login ? 'Send as a public issue' : 'Sign in with GitHub';
+    $('who').textContent = me.login ? 'Signed in as @' + me.login + '. ' : 'To send it you need a GitHub account. pan-pan only learns your name there, and can do nothing in your account.';
+    if (!me.login) return;
+    var out = document.createElement('button'); out.type = 'button'; out.className = 'plain'; out.textContent = 'Sign out';
+    out.onclick = function () { location.href = '/auth/logout?back=' + encodeURIComponent(back); };
+    $('who').appendChild(out);
+  }
+  function ask() { return fetch('/api/me').then(function (r) { return r.json(); }).then(function (j) { me = j; show(); }); }
+  $('go').onclick = function () {
+    if (!me.login) { keep(); location.href = '/auth/login?back=' + encodeURIComponent(back); return; }
+    $('go').disabled = true; say('Sending…');
+    fetch('/api/send/' + site, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title: $('title').value, text: $('text').value }) })
+      .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, code: r.status, j: j }; }); })
+      .then(function (r) {
+        $('go').disabled = false;
+        if (r.code === 401) { me = {}; show(); }
+        if (!r.ok) { say('Not sent: ' + r.j.error + '. Your text is still here.', true); return; }
+        try { localStorage.removeItem(KEY); } catch (e) {}
+        $('form').hidden = true; $('head').textContent = 'Sent. Thank you!'; say('It is ');
+        var a = document.createElement('a'); a.href = r.j.url; a.textContent = 'issue ' + r.j.number;
+        $('said').append(a, '. GitHub tells you when somebody answers. You can close this tab.');
+      })
+      .catch(function () { $('go').disabled = false; say('Not sent: the server did not answer. Your text is still here.', true); });
+  };
+  ask().catch(function () { say('The server does not answer. Your text is still here.', true); });
+})();
+</script>
+</body>
+</html>

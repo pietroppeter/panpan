@@ -25,6 +25,7 @@ The server serves it as the favicon of every page that has none of its own.
 - `src/panpan/server.nim`: Mummy server. Pages, GitHub OAuth web flow, people API, agent API
   (long-poll inbox, reply, publish, decisions), WebSockets, an outgoing webhook.
 - `src/panpan/mcp.nim`: the agent verbs as an MCP server (JSON-RPC over HTTP POST).
+- `src/panpan/reviews.nim` and `send.html`: a review written on a page of another site, sent as an issue.
 - `demo/demo.nim`: a small page to try it with. `tests/`: rules (`tstore.nim`), end to end on a phone
   screen against a server (`e2e.js`), artifact and file modes (`modes.js`).
 
@@ -36,7 +37,7 @@ PANPAN_DEV_LOGIN=1 PANPAN_DECIDERS=pietroppeter PANPAN_AGENTS=claude:tok123 PORT
 # open http://localhost:8091/p/demo/
 nim r tests/tstore.nim
 node tests/e2e.js http://localhost:8091 tok123 && node tests/modes.js demo/demo.html
-node tests/issues.js build/panpan   # starts its own server and a fake GitHub
+node tests/issues.js build/panpan && node tests/send.js build/panpan   # each starts its own server and a fake GitHub
 ```
 
 Settings (environment; each `PANPAN_*` is also read as `PANTELEGRAFO_*`, its name before the rename): `PANPAN_DATA` (default `./data`), `PANPAN_SEED` (pages copied in at
@@ -44,6 +45,7 @@ start, default `./demo`), `PORT`, `HOST` (default `0.0.0.0`), `PANPAN_DECIDERS` 
 `PANPAN_AGENTS` (`name:token,...`), `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` (a GitHub OAuth
 app whose callback is `https://<host>/auth/callback`), `PANPAN_WEBHOOK` (a URL that gets a POST
 for each event people make), `PANPAN_ISSUES` and `PANPAN_GITHUB_TOKEN` (see below),
+`PANPAN_REVIEWS` and `PANPAN_BLOCKED` (see below),
 `PANPAN_URL` (the public address, for links in issues; default: the first request's host),
 `PANPAN_DEV_LOGIN=1` (local only: sign in as anyone).
 
@@ -57,6 +59,21 @@ same issue); a comment on some words is its own thread. The block links to its i
   The server decides the repo, not the page, so a page can't send issues somewhere nobody chose.
 - `PANPAN_GITHUB_TOKEN`: a fine-grained token with only *Issues: read and write* on those repos.
   Issues are opened by the token's owner and say who tapped.
+
+## Reviews from pages on other sites
+
+A page that pan-pan does not serve, such as one on GitHub Pages, can send its reader here with a review. [Bubble Star](https://github.com/pietroppeter/bubble-star)'s
+button *Send* does it, with `data-send="https://<host>/send/<site>/"`:
+
+1. The page opens `/send/<site>/#title=...&review=...` in a new tab. A browser does not send what follows the `#`, so the text is not in the server's logs.
+2. The reader signs in with GitHub, reads the text once more, and presses *Send as a public issue*.
+3. The server opens the issue, and the reader gets its link. The issue says who sent it.
+
+- `PANPAN_REVIEWS=narry=pietroppeter/narry`: site to repo, separated by commas. A site that is not there is refused. It needs `PANPAN_GITHUB_TOKEN`.
+- `PANPAN_BLOCKED=login,...`: accounts that may not send.
+- A reader sends at most 10 in a day, everybody together 100. A review has at most 60,000 bytes. An `@name` in it does not call that person.
+- `reviews.jsonl` in the data folder has who sent one, when, and the issue's address. The text is only in the issue. `PANPAN_WEBHOOK` gets the same line.
+- The issue is opened by the token's owner, and GitHub does not notify people of what they do themselves, unless they turn on *Your own updates* in their notification settings.
 
 ## Agents
 

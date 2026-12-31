@@ -11,7 +11,7 @@
 import std/[os, strutils, json, locks, tables, times, sysrand, uri, base64]
 import std/httpclient except HttpHeaders
 import pkg/mummy
-import store, mcp, issues
+import store, mcp, issues, reviews
 
 const logoSvg = staticRead("../../logo.svg")   # the mark: a VHF radio, Bubble Star's box and star with an antenna
 
@@ -40,6 +40,8 @@ let
   issueToken = setting("GITHUB_TOKEN")
   githubApi = setting("GITHUB_API", "https://api.github.com")   # tests point it at a mock
   issuesFile = dataDir / "issues.json"
+  reviewRepos = parseRepos(setting("REVIEWS"))   # site -> repo where reviews from its pages become issues
+  blocked = setting("BLOCKED").toLowerAscii.split(',')   # logins that may not send one
 
 var
   st = openStore(dataDir / "events.jsonl", setting("DECIDERS"))
@@ -52,6 +54,7 @@ var
   issueOf: Table[string, IssueRef]     # thread key -> its issue
   keyOf: Table[int, string]           # seq of a thread's first event -> thread key
   issueJobs: Channel[Job]
+  reviewCount: Counter                 # reviews of the last day, by login
   handlers: Table[string, JsonNode]   # page -> {label, url, by, at}: who answers taps on it
 for pair in setting("AGENTS").split(','):
   let kv = pair.split(':', 1)
@@ -267,6 +270,34 @@ proc githubLogin(code, redirectUri: string): string =
                               "Accept": "application/vnd.github+json"})
   parseJson(c.getContent("https://api.github.com/user")){"login"}.getStr
 
+proc sendReview(site, who, title, text: string): IssueRef =
+  ## opens the issue while the reader waits, so that they get its link, or learn that it was not sent
+  {.cast(gcsafe).}:
+    if text.strip == "": raise newException(RuleError, "the review is empty")
+    if text.len > maxReview: raise newException(RuleError, "the review is too long (" & $maxReview & " bytes at most)")
+    if who.toLowerAscii in blocked: raise newException(RuleError, "this account can't send reviews here")
+    withLock st.lock:
+      if not reviewCount.mayTake(who, epochTime()): raise newException(RuleError, "too many reviews today, try again tomorrow")
+    let name = (if title.strip == "": "Review" else: title.strip.splitLines[0])
+    try: result = openIssue(githubApi, issueToken, reviewRepos[site], quietMentions(name), reviewBody(who, text))
+    except CatchableError as e:
+      withLock st.lock: reviewCount.giveBack(who)
+      echo "review for ", site, " failed: ", e.msg
+      raise newException(IOError, "GitHub did not take it")
+    let note = %*{"kind": "review", "site": site, "who": who, "title": name, "url": result.url,
+                  "at": now().utc.format("yyyy-MM-dd'T'HH:mm:ss'Z'")}
+    withLock st.lock:
+      let f = open(dataDir / "reviews.jsonl", fmAppend)   # who sent what and when; the text is in the issue
+      f.writeLine $note
+      f.close
+    if webhook != "":
+      try:
+        let c = newHttpClient(timeout = 3000)
+        defer: c.close
+        c.headers = httpclient.newHttpHeaders({"Content-Type": "application/json"})
+        discard c.postContent(webhook, $note)
+      except CatchableError as err: echo "webhook failed: ", err.msg
+
 proc startSession(req: Request, who, back: string) =
   {.cast(gcsafe).}:
     let t = token()
@@ -274,7 +305,10 @@ proc startSession(req: Request, who, back: string) =
     req.redirect(back, "sp=" & t & "; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000" &
                  (if req.headers["X-Forwarded-Proto"] == "https": "; Secure" else: ""))
 
-proc safeBack(p: string): string = (if p.startsWith("/p/") and validPage(p[3..^1].strip(chars = {'/'})): p else: "/")
+proc safeBack(p: string): string =
+  for start in ["/p/", "/send/"]:
+    if p.startsWith(start) and validPage(p[start.len..^1].strip(chars = {'/'})): return p
+  "/"
 
 # ---------------------------------------------------------------------------------- routes
 
@@ -309,6 +343,29 @@ proc handlerImpl(req: Request) =
       let f = pagesDir / page & ".html"
       if not fileExists(f): req.fail(404, "no such page"); return
       req.reply(200, withIcon(readFile(f)), "text/html; charset=utf-8")
+
+    # a review from a page on another site (reviews.nim)
+    elif path.startsWith("/send/"):
+      let site = pageName(path, "/send/")
+      if not path.endsWith("/"): req.redirect("/send/" & site & "/"); return   # a browser keeps what is after the #
+      {.cast(gcsafe).}:
+        if not reviewRepos.hasKey(site) or issueToken == "": req.fail(404, "no such site"); return
+        var h: HttpHeaders
+        h["Content-Type"] = "text/html; charset=utf-8"
+        h["Cache-Control"] = "no-store"
+        h["Referrer-Policy"] = "no-referrer"
+        h["Content-Security-Policy"] = "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; img-src 'self'; frame-ancestors 'none'"   # no other site can hide it under its own buttons
+        req.respond(200, h, withIcon(sendHtml(site, reviewRepos[site])))
+    elif path.startsWith("/api/send/"):
+      let site = pageName(path, "/api/send/")
+      if req.httpMethod != "POST": req.fail(405, "POST only"); return
+      let who = req.login
+      if who == "": req.fail(401, "sign in first"); return
+      {.cast(gcsafe).}:
+        if not reviewRepos.hasKey(site) or issueToken == "": req.fail(404, "no such site"); return
+      let j = parseJson(req.body)
+      let made = sendReview(site, who, firstLetters(j{"title"}.getStr, maxTitle), j{"text"}.getStr)
+      req.jsonReply(%*{"number": made.number, "url": made.url})
 
     # people: who am I, what happened on a page, do something
     elif path == "/api/me":
@@ -414,6 +471,7 @@ proc handlerImpl(req: Request) =
     else:
       req.fail(404, "not found")
   except RuleError as e: req.fail(403, e.msg)
+  except IOError as e: req.fail(502, e.msg)
   except ValueError, KeyError, JsonParsingError: req.fail(400, getCurrentExceptionMsg())
 
 proc handler(req: Request) {.gcsafe.} =
@@ -440,4 +498,5 @@ when isMainModule:
   var worker: Thread[void]
   createThread(worker, issueWorker)
   if issueRepos.len > 0: echo "reviews become issues in: ", issueRepos
+  if reviewRepos.len > 0: echo "reviews sent from other sites go to: ", reviewRepos, (if issueToken == "": " (off: no PANPAN_GITHUB_TOKEN)" else: "")
   newServer(handler, wsHandler, workerThreads = 16).serve(Port(port), address)
