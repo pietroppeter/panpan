@@ -9,6 +9,8 @@ type ToolSet* = object
   reply*: proc(page, refId, text: string): JsonNode {.gcsafe.}
   publish*: proc(page, html, note: string): JsonNode {.gcsafe.}
   decisions*: proc(page: string): JsonNode {.gcsafe.}
+  pages*: proc(): JsonNode {.gcsafe.}
+  claim*: proc(page, label, url: string): JsonNode {.gcsafe.}
 
 proc schema(props: openArray[(string, string, string)], required: openArray[string]): JsonNode =
   result = %*{"type": "object", "properties": {}, "required": required}
@@ -24,7 +26,11 @@ let tools = %*[
   {"name": "publish", "description": "Publish a new version of a page (the whole built HTML). Viewers get a 'new version' banner.",
    "inputSchema": schema([("page", "string", "page name"), ("html", "string", "the complete HTML document"), ("note", "string", "what changed, one line")], ["page", "html"])},
   {"name": "decisions", "description": "The latest decision on each decision block of a page. Agents read decisions; only people take them.",
-   "inputSchema": schema([("page", "string", "page name")], ["page"])}]
+   "inputSchema": schema([("page", "string", "page name")], ["page"])},
+  {"name": "pages", "description": "Every page on this server: its link, who handles it, how many threads wait for an agent, where its reviews become GitHub issues.",
+   "inputSchema": schema([], [])},
+  {"name": "claim", "description": "Say that you handle a page: its readers see `label` linking to `url` (for example your chat or thread), so they know where their taps go. Empty label to let go.",
+   "inputSchema": schema([("page", "string", "page name"), ("label", "string", "who handles it, e.g. 'Claude, thread: Release yamly'"), ("url", "string", "a link to that chat or thread")], ["page", "label"])}]
 
 proc rpc(id: JsonNode, res: JsonNode): JsonNode = %*{"jsonrpc": "2.0", "id": id, "result": res}
 proc rpcError(id: JsonNode, code: int, msg: string): JsonNode =
@@ -37,6 +43,8 @@ proc call(t: ToolSet, name: string, a: JsonNode): JsonNode =
   of "reply": t.reply(a["page"].getStr, a["ref"].getStr, a["text"].getStr)
   of "publish": t.publish(a["page"].getStr, a["html"].getStr, a{"note"}.getStr)
   of "decisions": t.decisions(a["page"].getStr)
+  of "pages": t.pages()
+  of "claim": t.claim(a["page"].getStr, a["label"].getStr, a{"url"}.getStr)
   else: raise newException(KeyError, "no tool " & name)
 
 proc handleMcp*(body: string, t: ToolSet): (int, string) =

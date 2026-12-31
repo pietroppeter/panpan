@@ -81,6 +81,8 @@ var
   canGithub, canDev = false
   agents = newJObject()
   events: seq[JsonNode]   # server mode: the page's log
+  handler: JsonNode = nil  # {label, url}: the chat or thread an agent says answers this page
+  issues = newJObject()   # seq of a thread's first event -> {number, url} of its GitHub issue
   outbox: seq[JsonNode]   # offline mode: what to copy to a chat
   comments: Comments      # claude mode
   pending: Range          # the selection "Ask about this" is for
@@ -160,6 +162,14 @@ proc whoLine(e: JsonNode): string =
   let r = e["role"].getStr
   (if r == "agent": "🤖 " else: "@") & e["who"].getStr & " · " & $shortTime(cstring(e["at"].getStr))
 
+proc issueLink(box: Element, start: JsonNode) =
+  let i = issues{$start["seq"].getInt}
+  if i.isNil: return
+  let a = el("a", "sp-issue", "issue #" & $i["number"].getInt & " on GitHub")
+  a.setAttribute("href", cstring(i["url"].getStr))
+  a.setAttribute("target", "_blank")
+  box.appendChild a
+
 proc renderReplies(box: Element, start: JsonNode) =
   for r in threadOf(start["seq"].getInt):
     let p = el("div", "sp-reply sp-" & r["role"].getStr)
@@ -203,6 +213,7 @@ proc renderServer() =
     if last != nil:
       status.appendChild el("div", "sp-who", (if last["kind"].getStr == "decision": "Decided by " else: "Answered by ") & whoLine(last))
       if last["kind"].getStr == "answer": status.appendChild el("div", "sp-text", last["text"].getStr)
+      issueLink(status, last)
       renderReplies(status, last)
       if threadOf(last["seq"].getInt).len == 0: status.appendChild el("div", "sp-wait", waitLine())
   # the panel: every thread, newest first
@@ -211,6 +222,14 @@ proc renderServer() =
   head.appendChild el("strong", "", pageTitle)
   head.appendChild el("span", "sp-agents", agentLine())
   panel.appendChild head
+  if handler != nil and handler.kind == JObject:
+    let row = el("div", "sp-handler", "Taps here go to: ")
+    if handler{"url"}.getStr != "":
+      let a = el("a", "", handler["label"].getStr)
+      a.setAttribute("href", cstring(handler["url"].getStr)); a.setAttribute("target", "_blank")
+      row.appendChild a
+    else: row.appendChild el("strong", "", handler["label"].getStr)
+    panel.appendChild row
   if me == "":
     let row = el("div", "sp-signin")
     if canGithub:
@@ -240,6 +259,7 @@ proc renderServer() =
       else: (if e{"anchor"}.isNil: "commented" else: "on “" & e["anchor"]["quote"].getStr & "”")
     t.appendChild el("div", "sp-who", whoLine(e) & " " & what)
     if e["text"].getStr != "": t.appendChild el("div", "sp-text", e["text"].getStr)
+    issueLink(t, e)
     renderReplies(t, e)
     panel.appendChild t
   markQuotes()
@@ -262,6 +282,8 @@ proc connect() =
   ws.onMsg proc(data: cstring) =
     let m = parseJson($data)
     case m["t"].getStr
+    of "issues": issues = m["issues"]; renderServer()
+    of "handler": handler = m["handler"]; renderServer()
     of "event":
       if m["event"]["page"].getStr == page: apply(m["event"])
     of "agents": agents = m["agents"]; renderServer()
@@ -274,8 +296,10 @@ proc startServer(meJson: JsonNode) {.async.} =
   canGithub = meJson{"github"}.getBool
   canDev = meJson{"dev"}.getBool
   agents = meJson{"agents"}
+  handler = meJson{"handler"}
   if agents.isNil: agents = newJObject()
   events = parseJson($(await httpGet(cstring("/api/p/" & page & "/events")))).getElems
+  issues = parseJson($(await httpGet(cstring("/api/p/" & page & "/issues"))))
   document.body.classList.add("sp-live")
   renderServer()
   connect()
