@@ -54,6 +54,8 @@ const
 .sp-status{margin-top:.5rem;font-size:.92rem}
 .sp-status:empty{display:none}
 .sp-who{font:500 .9rem var(--signfont);color:var(--muted)}
+.sp-issue{display:inline-block;margin-top:.3rem;font:500 .85rem var(--signfont);color:var(--sign)}
+.sp-handler{font:500 .9rem var(--signfont);margin:.2rem 0 .5rem}.sp-handler a{color:var(--sign)}
 .sp-text{white-space:pre-wrap}
 .sp-reply{margin:.45rem 0 0;padding:.45rem .65rem;border-radius:6px;background:var(--paper);border:1px solid var(--line)}
 .sp-reply.sp-agent{background:var(--agent-soft);border-color:var(--agent)}

@@ -25,3 +25,4 @@ jobs:
           sleep 2
           node tests/e2e.js http://localhost:8091 tok123
           node tests/modes.js demo/demo.html
+          node tests/issues.js build/pantelegrafo

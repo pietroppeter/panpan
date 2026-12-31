@@ -32,13 +32,27 @@ PANTELEGRAFO_DEV_LOGIN=1 PANTELEGRAFO_DECIDERS=pietroppeter PANTELEGRAFO_AGENTS=
 # open http://localhost:8091/p/demo/
 nim r tests/tstore.nim
 node tests/e2e.js http://localhost:8091 tok123 && node tests/modes.js demo/demo.html
+node tests/issues.js build/pantelegrafo   # starts its own server and a fake GitHub
 ```
 
 Settings (environment): `PANTELEGRAFO_DATA` (default `./data`), `PANTELEGRAFO_SEED` (pages copied in at
 start, default `./demo`), `PORT`, `HOST` (default `0.0.0.0`), `PANTELEGRAFO_DECIDERS` (`login` for every page, or `page=a+b,...`),
 `PANTELEGRAFO_AGENTS` (`name:token,...`), `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` (a GitHub OAuth
 app whose callback is `https://<host>/auth/callback`), `PANTELEGRAFO_WEBHOOK` (a URL that gets a POST
-for each event people make), `PANTELEGRAFO_DEV_LOGIN=1` (local only: sign in as anyone).
+for each event people make), `PANTELEGRAFO_ISSUES` and `PANTELEGRAFO_GITHUB_TOKEN` (see below),
+`PANTELEGRAFO_URL` (the public address, for links in issues; default: the first request's host),
+`PANTELEGRAFO_DEV_LOGIN=1` (local only: sign in as anyone).
+
+## Reviews become GitHub issues
+
+No agent involved: the server opens one issue per thread, and every later tap or reply in that thread
+becomes a comment on it. A decision or question block is one thread (changing a decision comments on the
+same issue); a comment on some words is its own thread. The block links to its issue, live.
+
+- `PANTELEGRAFO_ISSUES=demo=pietroppeter/pantelegrafo,*=pietroppeter/nimib`: page to repo (`*` = any page).
+  The server decides the repo, not the page, so a page can't send issues somewhere nobody chose.
+- `PANTELEGRAFO_GITHUB_TOKEN`: a fine-grained token with only *Issues: read and write* on those repos.
+  Issues are opened by the token's owner and say who tapped.
 
 ## Agents
 
@@ -48,5 +62,12 @@ curl -H "Authorization: Bearer $TOKEN" -X POST $HOST/agent/reply -d '{"page":"de
 curl -H "Authorization: Bearer $TOKEN" -X POST --data-binary @page.html "$HOST/agent/publish?page=demo&note=what+changed"
 claude mcp add --transport http pantelegrafo $HOST/mcp --header "Authorization: Bearer $TOKEN"
 ```
+
+MCP tools: `inbox`, `open_threads`, `reply`, `publish`, `decisions`, `pages` (every page, who handles it,
+how many wait), `claim` (say which chat or thread handles a page: readers see the link in the panel).
+
+As a claude.ai connector (then every Claude chat and Claude Code thread of yours has the tools): Customize,
+Connectors, Add, *Add custom connector*, URL `$HOST/mcp`, and the token as a request header
+`authorization` with value `Bearer $TOKEN` (or *API key* sent as *Authorization: Bearer*).
 
 Deploying on a VPS with Disco: [DEPLOY.md](DEPLOY.md).

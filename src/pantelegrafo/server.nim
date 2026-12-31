@@ -11,7 +11,7 @@
 import std/[os, strutils, json, locks, tables, times, sysrand, uri, base64]
 import std/httpclient except HttpHeaders
 import pkg/mummy
-import store, mcp
+import store, mcp, issues
 
 let
   dataDir = absolutePath(getEnv("PANTELEGRAFO_DATA", "data"))
@@ -22,6 +22,10 @@ let
   ghId = getEnv("GITHUB_CLIENT_ID")
   ghSecret = getEnv("GITHUB_CLIENT_SECRET")
   webhook = getEnv("PANTELEGRAFO_WEBHOOK")   # POSTed every event people make (ntfy, a CI dispatch...)
+  issueRepos = parseRepos(getEnv("PANTELEGRAFO_ISSUES"))   # page -> repo where reviews become issues
+  issueToken = getEnv("PANTELEGRAFO_GITHUB_TOKEN")
+  githubApi = getEnv("PANTELEGRAFO_GITHUB_API", "https://api.github.com")   # tests point it at a mock
+  issuesFile = dataDir / "issues.json"
 
 var
   st = openStore(dataDir / "events.jsonl", getEnv("PANTELEGRAFO_DECIDERS"))
@@ -30,10 +34,30 @@ var
   agentSeen: Table[string, string]    # agent name -> last time it read its inbox
   states: Table[string, string]       # OAuth state -> page to go back to
   peers: seq[(WebSocket, string)]     # live viewers and their page
+  publicUrl = getEnv("PANTELEGRAFO_URL")   # for links in issues; else taken from the first request
+  issueOf: Table[string, IssueRef]     # thread key -> its issue
+  keyOf: Table[int, string]           # seq of a thread's first event -> thread key
+  issueJobs: Channel[Job]
+  handlers: Table[string, JsonNode]   # page -> {label, url, by, at}: who answers taps on it
 for pair in getEnv("PANTELEGRAFO_AGENTS").split(','):
   let kv = pair.split(':', 1)
   if kv.len == 2: agents[kv[1].strip] = kv[0].strip
 createDir(pagesDir)
+if fileExists(issuesFile):
+  let j = parseJson(readFile(issuesFile))
+  for k, v in j["issues"]: issueOf[k] = IssueRef(number: v["number"].getInt, url: v["url"].getStr)
+  for k, v in j["threads"]: keyOf[parseInt(k)] = v.getStr
+
+let handlersFile = dataDir / "handlers.json"
+if fileExists(handlersFile):
+  for k, v in parseJson(readFile(handlersFile)): handlers[k] = v
+
+proc saveIssues() =
+  ## caller holds the lock
+  var j = %*{"issues": {}, "threads": {}}
+  for k, v in issueOf: j["issues"][k] = %*{"number": v.number, "url": v.url}
+  for k, v in keyOf: j["threads"][$k] = %v
+  writeFile(issuesFile, $j)
 
 proc token(): string = encode(urandom(24), safe = true).strip(chars = {'='})
 
@@ -88,12 +112,59 @@ proc notify(e: Event) =
       c.close
     except CatchableError as err: echo "webhook failed: ", err.msg
 
+proc issuesJson(page: string): JsonNode =
+  ## seq of a thread's first event -> its issue, for one page. Caller holds the lock.
+  result = newJObject()
+  for sq, key in keyOf:
+    if key.startsWith(page & "/") and issueOf.hasKey(key):
+      result[$sq] = %*{"number": issueOf[key].number, "url": issueOf[key].url}
+
+proc queueIssue(e: Event) =
+  ## caller holds the lock. Only what people start, and what is said in those threads.
+  {.cast(gcsafe).}:
+    let repo = issueRepos.repoFor(e.page)
+    if repo == "" or issueToken == "" or e.kind == kVersion: return
+    var key = ""
+    if e.kind == kReply:
+      key = keyOf.getOrDefault(parseInt("0" & e.refId))
+      if key == "": return                       # a thread from before issues were on
+    else:
+      key = threadKey(e)
+      keyOf[e.seq] = key
+      saveIssues()
+    var question = ""
+    if e.kind in {kDecision, kAnswer}:
+      let f = pagesDir / e.page & ".html"
+      question = (if fileExists(f): blockQuestion(readFile(f), e.refId) else: e.refId)
+    let url = (if publicUrl == "": "" else: publicUrl & "/p/" & e.page & "/")
+    issueJobs.send Job(key: key, seq: e.seq, page: e.page, repo: repo,
+                       title: titleFor(e, question), body: bodyFor(e, question, url))
+
+proc issueWorker() {.thread.} =
+  ## one at a time, in order: the first job of a thread opens the issue, the next ones comment
+  {.cast(gcsafe).}:
+    while true:
+      let job = issueJobs.recv()
+      var have: IssueRef
+      withLock st.lock: have = issueOf.getOrDefault(job.key)
+      try:
+        if have.number == 0:
+          let made = openIssue(githubApi, issueToken, job.repo, job.title, job.body)
+          withLock st.lock:
+            issueOf[job.key] = made
+            saveIssues()
+            broadcast(job.page, %*{"t": "issues", "issues": issuesJson(job.page)})
+        else:
+          addComment(githubApi, issueToken, job.repo, have.number, job.body)
+      except CatchableError as err: echo "issue for ", job.key, " failed: ", err.msg
+
 proc record(e: Event): Event =
   ## add to the log (rules checked there), tell the page's viewers, ping the webhook
   {.cast(gcsafe).}:
     withLock st.lock:
       result = st.add(e)
       broadcast(e.page, %*{"t": "event", "event": result.toJson})
+      queueIssue(result)
     notify(result)
 
 proc publishPage(page, html, who, note: string): Event =
@@ -140,6 +211,30 @@ proc agentTools(name: string): ToolSet =
       result = newJObject()
       withLock st.lock:
         for id, e in st.decisions(page): result[id] = e.toJson
+  result.pages = proc(): JsonNode =
+    {.cast(gcsafe).}:
+      result = newJArray()
+      var waiting: CountTable[string]
+      withLock st.lock:
+        for e in st.openThreads: waiting.inc e.page
+        for f in walkFiles(pagesDir / "*.html"):
+          let p = f.splitFile.name
+          result.add %*{"page": p, "url": publicUrl & "/p/" & p & "/", "waiting": waiting[p],
+                        "handler": handlers.getOrDefault(p, newJNull()), "issues": issueRepos.repoFor(p)}
+  result.claim = proc(page, label, url: string): JsonNode =
+    {.cast(gcsafe).}:
+      if not validPage(page) or not fileExists(pagesDir / page & ".html"):
+        raise newException(RuleError, "no such page")
+      if url != "" and not url.startsWith("https://"): raise newException(RuleError, "the link must be https")
+      withLock st.lock:
+        if label.strip == "": handlers.del(page)
+        else: handlers[page] = %*{"label": label.strip, "url": url, "by": name,
+                                  "at": now().utc.format("yyyy-MM-dd'T'HH:mm:ss'Z'")}
+        var j = newJObject()
+        for k, v in handlers: j[k] = v
+        writeFile(handlersFile, $j)
+        result = handlers.getOrDefault(page, newJNull())
+        broadcast(page, %*{"t": "handler", "handler": result})
 
 # ---------------------------------------------------------------------------------- GitHub sign in
 
@@ -174,6 +269,9 @@ proc pageName(path, prefix: string): string =
 
 proc handlerImpl(req: Request) =
   let path = req.path
+  {.cast(gcsafe).}:
+    if publicUrl == "" and req.headers["Host"] != "":
+      publicUrl = (if req.headers["X-Forwarded-Proto"] == "https": "https://" else: "http://") & req.headers["Host"]
   try:
     if path == "/":
       var items = ""
@@ -193,11 +291,14 @@ proc handlerImpl(req: Request) =
     elif path == "/api/me":
       let who = req.login
       if who == "":
-        req.jsonReply(%*{"login": nil, "github": ghId != "", "dev": devLogin, "agents": agentStatus()})
+        {.cast(gcsafe).}:
+          req.jsonReply(%*{"login": nil, "github": ghId != "", "dev": devLogin, "agents": agentStatus(),
+                           "handler": handlers.getOrDefault(req.queryParams["page"], newJNull())})
       else:
         let page = req.queryParams["page"]
         {.cast(gcsafe).}:
-          req.jsonReply(%*{"login": who, "role": $st.roleOf(page, who), "agents": agentStatus()})
+          req.jsonReply(%*{"login": who, "role": $st.roleOf(page, who), "agents": agentStatus(),
+                           "handler": handlers.getOrDefault(page, newJNull())})
     elif path.startsWith("/api/p/") and path.endsWith("/events"):
       let page = pageName(path, "/api/p/")
       if req.httpMethod == "GET":
@@ -216,6 +317,10 @@ proc handlerImpl(req: Request) =
           kind: parseEnum[Kind](j{"kind"}.getStr("comment")), refId: j{"ref"}.getStr,
           text: j{"text"}.getStr, choice: j{"choice"}.getStr, anchor: j{"anchor"}))
         req.jsonReply(e.toJson)
+    elif path.startsWith("/api/p/") and path.endsWith("/issues"):
+      let page = pageName(path, "/api/p/")
+      {.cast(gcsafe).}:
+        withLock st.lock: req.jsonReply(issuesJson(page))
     elif path.startsWith("/api/p/") and path.endsWith("/live"):
       let page = pageName(path, "/api/p/")
       let ws = req.upgradeToWebSocket()
@@ -267,6 +372,10 @@ proc handlerImpl(req: Request) =
       of "/agent/publish":
         req.jsonReply tools.publish(req.queryParams["page"], req.body, req.queryParams["note"])
       of "/agent/decisions": req.jsonReply tools.decisions(req.queryParams["page"])
+      of "/agent/pages": req.jsonReply tools.pages()
+      of "/agent/claim":
+        let j = parseJson(req.body)
+        req.jsonReply tools.claim(j["page"].getStr, j{"label"}.getStr, j{"url"}.getStr)
       else: req.fail(404, "no such agent verb")
     # ... or MCP, for an agent that speaks it (Claude Code: claude mcp add --transport http)
     elif path == "/mcp":
@@ -295,4 +404,8 @@ when isMainModule:
     if not fileExists(pagesDir / f.extractFilename): copyFile(f, pagesDir / f.extractFilename)
   echo "pantelegrafo on http://localhost:", port, " data in ", dataDir,
        (if devLogin: " (dev sign in on)" else: "")
+  issueJobs.open()
+  var worker: Thread[void]
+  createThread(worker, issueWorker)
+  if issueRepos.len > 0: echo "reviews become issues in: ", issueRepos
   newServer(handler, wsHandler, workerThreads = 16).serve(Port(port), address)
