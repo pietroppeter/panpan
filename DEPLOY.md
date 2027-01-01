@@ -24,5 +24,7 @@ For `panpan.pietroppeter.xyz` (any host works: replace it below). Every step wor
 6. **Issues (optional).** Make a [fine-grained token](https://github.com/settings/personal-access-tokens/new)
    with *Repository access* set to the repos reviews should land in and *Issues: read and write*, nothing
    else. In Disco add `PANPAN_GITHUB_TOKEN=<it>` and `PANPAN_ISSUES=*=pietroppeter/<repo>`.
+   For [reviews from pages on other sites](README.md#reviews-from-pages-on-other-sites) add `PANPAN_REVIEWS=<site>=pietroppeter/<repo>`, and check that
+   `https://<host>/send/<site>/` opens.
 7. **Connector (optional).** In claude.ai: Customize, Connectors, Add, *Add custom connector*. URL
    `https://panpan.pietroppeter.xyz/mcp`; request header `authorization` = `Bearer <agent token>`.
