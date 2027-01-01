@@ -35,7 +35,7 @@ proc firstLetters*(text: string, most: int): string =
     inc n
 
 proc reviewBody*(who, text: string): string =
-  "@" & who & " sent this review through [pan-pan](https://github.com/pietroppeter/pantelegrafo).\n\n---\n\n" & quietMentions(text.strip) & "\n"
+  "@" & who & " sent this review through [pan-pan](https://github.com/pietroppeter/panpan).\n\n---\n\n" & quietMentions(text.strip) & "\n"
 
 type Counter* = object
   ## How many reviews in the last day, by login. Kept in memory: a restart forgets it.

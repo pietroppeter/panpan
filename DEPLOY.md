@@ -10,9 +10,9 @@ For `panpan.pietroppeter.xyz` (any host works: replace it below). Every step wor
    - Register, then *Generate a new client secret*. Keep the client ID and the secret for step 3.
    It needs no scopes: panpan only asks GitHub who you are.
 3. **Disco project.** In Disco, add a project from this repository (`pietroppeter/panpan`; give
-   Disco's GitHub app access to it, since the repo is private), domain `panpan.pietroppeter.xyz`.
+   Disco's GitHub app access to it), domain `panpan.pietroppeter.xyz`.
    Disco builds the `Dockerfile` and keeps `/data` (the event log and the pages) in the
-   `pantelegrafo-data` volume (its name from before the rename: keep it, it holds the log) from `disco.json`. Set these variables:
+   `panpan-data` volume of `disco.json` (never rename it: a new name is a new, empty volume). Set these variables:
    - `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`: from step 2
    - `PANPAN_DECIDERS=pietroppeter`
    - `PANPAN_AGENTS=claude:<a long random token>` (for example the output of `openssl rand -hex 24`)

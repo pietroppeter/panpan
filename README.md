@@ -40,7 +40,7 @@ node tests/e2e.js http://localhost:8091 tok123 && node tests/modes.js demo/demo.
 node tests/issues.js build/panpan && node tests/send.js build/panpan   # each starts its own server and a fake GitHub
 ```
 
-Settings (environment; each `PANPAN_*` is also read as `PANTELEGRAFO_*`, its name before the rename): `PANPAN_DATA` (default `./data`), `PANPAN_SEED` (pages copied in at
+Settings (environment): `PANPAN_DATA` (default `./data`), `PANPAN_SEED` (pages copied in at
 start, default `./demo`), `PORT`, `HOST` (default `0.0.0.0`), `PANPAN_DECIDERS` (`login` for every page, or `page=a+b,...`),
 `PANPAN_AGENTS` (`name:token,...`), `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` (a GitHub OAuth
 app whose callback is `https://<host>/auth/callback`), `PANPAN_WEBHOOK` (a URL that gets a POST
