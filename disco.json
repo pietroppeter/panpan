@@ -3,7 +3,7 @@
   "services": {
     "web": {
       "port": 8080,
-      "volumes": [{"name": "pantelegrafo-data", "destinationPath": "/data"}]
+      "volumes": [{"name": "panpan-data", "destinationPath": "/data"}]
     }
   }
 }

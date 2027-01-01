@@ -23,9 +23,8 @@ proc withIcon(html: string): string =
   if at >= 0: html[0 ..< at + 6] & link & html[at + 6 .. ^1] else: link & html
 
 proc setting(name: string, default = ""): string =
-  ## PANPAN_<name>, or the name it had before the rename (PANTELEGRAFO_<name>), so a running deploy
-  ## keeps its settings
-  getEnv("PANPAN_" & name, getEnv("PANTELEGRAFO_" & name, default))
+  ## The setting PANPAN_<name>
+  getEnv("PANPAN_" & name, default)
 
 let
   dataDir = absolutePath(setting("DATA", "data"))
