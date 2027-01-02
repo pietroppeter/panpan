@@ -26,6 +26,7 @@ The server serves it as the favicon of every page that has none of its own.
   (long-poll inbox, reply, publish, decisions), WebSockets, an outgoing webhook.
 - `src/panpan/mcp.nim`: the agent verbs as an MCP server (JSON-RPC over HTTP POST).
 - `src/panpan/reviews.nim` and `send.html`: a review written on a page of another site, sent as an issue.
+- `src/panpan/pictures.nim` and `pictures.html`: the pictures of those reviews.
 - `demo/demo.nim`: a small page to try it with. `tests/`: rules (`tstore.nim`), end to end on a phone
   screen against a server (`e2e.js`), artifact and file modes (`modes.js`).
 
@@ -73,9 +74,19 @@ A reader who does not want to sign in here presses *open it on GitHub* on the sa
 
 - `PANPAN_REVIEWS=narry=pietroppeter/narry`: site to repo, separated by commas. A site that is not there is refused. It needs `PANPAN_GITHUB_TOKEN`.
 - `PANPAN_BLOCKED=login,...`: accounts that may not send.
+- `PANPAN_PICTURES_MB=500`: how much room the pictures of all reviews may take (below).
 - A reader sends at most 10 in a day, everybody together 100. A review has at most 60,000 bytes. An `@name` in it does not call that person.
 - `reviews.jsonl` in the data folder has who sent one, when, and the issue's address. The text is only in the issue. `PANPAN_WEBHOOK` gets the same line.
 - The issue is opened by the token's owner, and GitHub does not notify people of what they do themselves, unless they turn on *Your own updates* in their notification settings.
+
+### Pictures
+
+GitHub gives a program no way to attach a picture to an issue. So the server keeps the pictures of a review in `pictures/` in the data folder, and the issue shows them from there, each under its comment. If the server goes, they go.
+
+- The address ends with `&pictures=2`. The page of `/send/` then posts the message `{ panpan: 'ready for pictures' }` to the page that opened it (so that one must not use `noopener`), and gets `{ pictures: [{ name, data }] }` back, with `data` a `data:image/jpeg;base64,...`. The browser keeps them while the reader signs in, and the reader can leave any of them out.
+- At most 8 in a review, 1.5 MB each and 4 MB together, JPEG only. Bubble Star makes each one smaller and draws it again, so a photograph does not say where it was taken.
+- They are written when the issue is opened, and not before. Anybody who has the address sees them, and each name is random.
+- `/pictures/` lists them for the owner of the repository where the reviews go, or who decides on the site's pages, with a button that removes one for good.
 
 ## Agents
 

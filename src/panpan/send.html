@@ -17,6 +17,8 @@ textarea{height:45vh;min-height:12rem;resize:vertical}
 button{font:600 1.05rem system-ui,sans-serif;min-height:48px;padding:0 1.2rem;border:0;border-radius:6px;background:var(--sign);color:var(--on);cursor:pointer}
 button:disabled{opacity:.6}
 .plain{background:none;color:var(--sign);padding:0;min-height:44px;font-weight:400;font-size:1rem;text-decoration:underline}
+.pics{display:flex;flex-wrap:wrap;gap:.6rem;margin:.6rem 0 0;padding:0;list-style:none}.pics li{position:relative}.pics img{display:block;height:96px;max-width:160px;object-fit:cover;border:1px solid var(--line);border-radius:6px}
+.pics button{position:absolute;top:0;right:0;width:44px;min-height:44px;padding:0;background:none}.pics button span{display:inline-block;width:26px;line-height:26px;border-radius:50%;background:var(--ink);color:var(--paper)}
 .go{margin:1.1rem 0 .4rem}.muted{color:var(--muted)}.bad{color:var(--bad);font-weight:600}
 a{color:var(--sign)}
 </style>
@@ -29,6 +31,7 @@ a{color:var(--sign)}
 <p>It becomes a <b>public issue</b> on GitHub, in <a href="https://github.com/{{repo}}/issues" target="_blank" rel="noopener">{{repo}}</a>, and says who sent it. You can still change the text.</p>
 <label for="title">Title</label><input id="title" maxlength="150">
 <label for="text">Review</label><textarea id="text" spellcheck="false"></textarea>
+<div id="pictures" hidden><ul class="pics" id="pics" aria-label="Pictures"></ul><p class="muted" id="picsaid"></p></div>
 <p class="go"><button id="go" type="button"></button></p>
 <p class="muted" id="who"></p>
 <p class="muted">You can also send it without pan-pan: <a id="direct" target="_blank" rel="noopener" href="https://github.com/{{repo}}/issues/new">open it on GitHub</a>. <span id="how"></span></p>
@@ -38,13 +41,56 @@ a{color:var(--sign)}
 <script>
 (function () {
   var $ = function (id) { return document.getElementById(id); }, site = document.querySelector('main').dataset.site;
+  // The pictures. The page that opened this one holds them, and no address can: this page says that it is ready, and gets them in a message.
+  // They are kept in this browser while the reader signs in (localStorage has no room for them), and go to the server with the text.
+  var pictures = [], expected = 0;
+  function store(mode, work) {
+    return new Promise(function (ok, no) {
+      var open = indexedDB.open('panpan-send', 1);
+      open.onupgradeneeded = function () { open.result.createObjectStore('pictures'); };
+      open.onerror = function () { no(open.error); };
+      open.onsuccess = function () {
+        var t = open.result.transaction('pictures', mode), r = work(t.objectStore('pictures'));
+        t.oncomplete = function () { open.result.close(); ok(r.result); }; t.onerror = t.onabort = function () { no(t.error); };
+      };
+    });
+  }
+  function keepPictures() { return store('readwrite', function (s) { return pictures.length ? s.put(pictures, site) : s.delete(site); }).catch(function () {}); }
+  function isPicture(p) { return p && typeof p.name === 'string' && typeof p.data === 'string' && /^data:image\/jpeg;base64,[A-Za-z0-9+\/=]+$/.test(p.data); }
+  function showPictures() {
+    $('pictures').hidden = !pictures.length && !expected; $('pics').innerHTML = '';
+    pictures.forEach(function (p, i) {
+      var li = document.createElement('li'), img = document.createElement('img'), x = document.createElement('button');
+      img.src = p.data; img.alt = 'Picture ' + (i + 1); x.type = 'button'; x.innerHTML = '<span aria-hidden="true">×</span>'; x.setAttribute('aria-label', 'Leave picture ' + (i + 1) + ' out');
+      x.onclick = function () { pictures.splice(i, 1); keepPictures(); showPictures(); direct(); };
+      li.append(img, x); $('pics').append(li);
+    });
+    $('picsaid').textContent = expected ? (expected === 1 ? 'Waiting for your picture' : 'Waiting for your ' + expected + ' pictures') + ' from the other tab. If nothing comes, go back to that tab for a moment.'
+      : pictures.length ? (pictures.length === 1 ? 'It goes into the issue, where anybody can see it.' : 'They go into the issue, where anybody can see them.') : '';
+  }
+  function askForPictures() {
+    if (!expected || !window.opener) return;
+    window.opener.postMessage({ panpan: 'ready for pictures' }, '*');   // says nothing of the review; whoever opened this page may hear it
+  }
+  window.addEventListener('message', function (e) {
+    var list = e.data && e.data.pictures;
+    if (!expected || e.source !== window.opener || !Array.isArray(list)) return;
+    pictures = list.filter(isPicture).slice(0, 8).map(function (p) { return { name: p.name, data: p.data }; });
+    expected = 0; window.opener = null;   // the other tab is not needed any more
+    keepPictures(); showPictures(); direct();
+  });
+  document.addEventListener('visibilitychange', askForPictures);
   var KEY = 'panpan-send:' + site, back = '/send/' + site + '/', me = {};
   function keep() { try { localStorage.setItem(KEY, JSON.stringify({ title: $('title').value, text: $('text').value })); return true; } catch (e) { return false; } }
   // the review comes after the #, which the browser sends to nobody. It is kept in this browser while the reader signs in
   var got = new URLSearchParams(location.hash.slice(1)), draft = null;
   if (got.get('review')) {
     draft = { title: got.get('title') || 'Review', text: got.get('review') };
+    expected = Math.min(Number(got.get('pictures')) || 0, 8);
+    if (!window.opener) expected = 0;
+    keepPictures();   // the ones of an earlier review are not this one's
   } else try { draft = JSON.parse(localStorage.getItem(KEY)); } catch (e) {}
+  if (draft && !got.get('review')) store('readonly', function (s) { return s.get(site); }).then(function (list) { if (list && list.length) { pictures = list; showPictures(); direct(); } }).catch(function () {});
   $('empty').hidden = !!draft; $('form').hidden = !draft;
   if (!draft) return;
   $('title').value = draft.title; $('text').value = draft.text;
@@ -57,13 +103,14 @@ a{color:var(--sign)}
     long = encodeURIComponent(whole).length > MOST;
     $('direct').href = long ? start + encodeURIComponent('(Paste your review here, in place of this line.)') : whole;
     $('how').textContent = long ? 'The text is too long for a link, so it is copied when you press, and you paste it there.' : 'A new issue opens there with your text in it, and you submit it yourself.';
+    if (pictures.length) $('how').textContent += ' The pictures stay behind that way: paste them there yourself.';
   }
   $('direct').onclick = function () {
     if (!long) return;
     navigator.clipboard.writeText($('text').value).then(function () { say('Copied. Paste it in the issue.'); },
       function () { $('text').select(); say('The browser did not let the page copy. The text is selected: copy it, and paste it in the issue.', true); });
   };
-  direct();
+  direct(); showPictures(); askForPictures();
   $('title').oninput = $('text').oninput = function () { keep(); direct(); say(''); };
   function say(text, bad) { $('said').textContent = text; $('said').className = bad ? 'bad' : ''; }
   function show() {
@@ -77,14 +124,16 @@ a{color:var(--sign)}
   function ask() { return fetch('/api/me').then(function (r) { return r.json(); }).then(function (j) { me = j; show(); }); }
   $('go').onclick = function () {
     if (!me.login) { keep(); location.href = '/auth/login?back=' + encodeURIComponent(back); return; }
+    if (expected && !$('go').dataset.without) { $('go').dataset.without = '1'; say('The pictures are not here yet. Press again to send the text without them.', true); return; }
     $('go').disabled = true; say('Sending…');
-    fetch('/api/send/' + site, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title: $('title').value, text: $('text').value }) })
+    fetch('/api/send/' + site, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title: $('title').value, text: $('text').value, pictures: pictures }) })
       .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, code: r.status, j: j }; }); })
       .then(function (r) {
         $('go').disabled = false;
         if (r.code === 401) { me = {}; show(); }
         if (!r.ok) { say('Not sent: ' + r.j.error + '. Your text is still here.', true); return; }
         try { localStorage.removeItem(KEY); } catch (e) {}
+        pictures = []; keepPictures();
         $('form').hidden = true; $('head').textContent = 'Sent. Thank you!'; say('It is ');
         var a = document.createElement('a'); a.href = r.j.url; a.textContent = 'issue ' + r.j.number;
         $('said').append(a, '. GitHub tells you when somebody answers. You can close this tab.');
