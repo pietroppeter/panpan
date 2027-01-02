@@ -50,7 +50,7 @@ proc quoteMd(s: string): string =
   for line in s.strip.splitLines: result.add "> " & line & "\n"
 
 proc short(s: string, n = 60): string =
-  let one = s.strip.replace('\n', ' ')
+  let one = s.strip.multiReplace(("\r", ""), ("\n", " "))   # GitHub's answers end their lines with both, and a log line would be written over
   if one.len <= n: one else: one[0 ..< n].strip & "…"
 
 proc titleFor*(e: Event, question: string): string =

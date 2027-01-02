@@ -69,6 +69,8 @@ button *Send* does it, with `data-send="https://<host>/send/<site>/"`:
 2. The reader signs in with GitHub, reads the text once more, and presses *Send as a public issue*.
 3. The server opens the issue, and the reader gets its link. The issue says who sent it.
 
+A reader who does not want to sign in here presses *open it on GitHub* on the same page: GitHub's own form opens with the text in it, and the reader submits it there. A text too long for a link (about 4,500 characters) is copied, to be pasted.
+
 - `PANPAN_REVIEWS=narry=pietroppeter/narry`: site to repo, separated by commas. A site that is not there is refused. It needs `PANPAN_GITHUB_TOKEN`.
 - `PANPAN_BLOCKED=login,...`: accounts that may not send.
 - A reader sends at most 10 in a day, everybody together 100. A review has at most 60,000 bytes. An `@name` in it does not call that person.
