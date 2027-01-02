@@ -84,7 +84,7 @@ proc github*(api, token, meth, path: string, body: JsonNode): JsonNode =
   defer: c.close
   c.headers = newHttpHeaders({"Authorization": "Bearer " & token, "User-Agent": "panpan",
                               "Accept": "application/vnd.github+json", "Content-Type": "application/json"})
-  let r = c.request(api & path, httpMethod = meth, body = $body)
+  let r = c.request(api & path, httpMethod = meth, body = (if body == nil: "" else: $body))
   if not r.code.is2xx: raise newException(IOError, "GitHub " & $r.code & ": " & r.body.short(200))
   parseJson(r.body)
 
