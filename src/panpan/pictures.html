@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pictures in reviews</title>
+<style>
+:root{--paper:#f7f3ea;--ink:#1c1d21;--muted:#5f5c55;--line:#b9b09c;--bad:#a82a20}
+@media (prefers-color-scheme:dark){:root{--paper:#15181d;--ink:#ece8df;--muted:#a9a59b;--line:#4a4f58;--bad:#ff9d92}}
+body{margin:0;background:var(--paper);color:var(--ink);font:17px/1.5 system-ui,sans-serif}
+main{max-width:42rem;margin:0 auto;padding:1.2rem 1rem 3rem}a{color:inherit}
+ul{list-style:none;padding:0}li{border-top:1px solid var(--line);padding:1rem 0}
+img{display:block;max-width:100%;max-height:50vh;margin-bottom:.5rem}
+button{font:600 1rem system-ui,sans-serif;min-height:44px;padding:0 1rem;border:1px solid var(--bad);border-radius:6px;background:none;color:var(--bad)}
+</style>
+</head>
+<body>
+<main>
+<h1>Pictures in reviews</h1>
+<p>The pictures that readers sent, the newest first. Each is public, and its issue shows it. <b>Remove</b> deletes the picture from this server for good; the issue then shows its name only. GitHub may show a copy for a while.</p>
+<ul>{{items}}</ul>
+</main>
+<script>
+document.querySelector('ul').addEventListener('click', function (e) {
+  var b = e.target.closest('button'); if (!b) return;
+  if (!b.dataset.sure) { b.dataset.sure = '1'; b.textContent = 'Press again to remove'; return; }
+  b.disabled = true;
+  fetch('/api/pictures/remove', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ file: b.dataset.file }) })
+    .then(function (r) { if (!r.ok) throw new Error(); b.closest('li').remove(); })
+    .catch(function () { b.disabled = false; b.textContent = 'Not removed. Try again'; });
+});
+</script>
+</body>
+</html>
