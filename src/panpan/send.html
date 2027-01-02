@@ -31,6 +31,7 @@ a{color:var(--sign)}
 <label for="text">Review</label><textarea id="text" spellcheck="false"></textarea>
 <p class="go"><button id="go" type="button"></button></p>
 <p class="muted" id="who"></p>
+<p class="muted">You can also send it without pan-pan: <a id="direct" target="_blank" rel="noopener" href="https://github.com/{{repo}}/issues/new">open it on GitHub</a>. <span id="how"></span></p>
 </div>
 <p id="said" role="status"></p>
 </main>
@@ -48,11 +49,26 @@ a{color:var(--sign)}
   if (!draft) return;
   $('title').value = draft.title; $('text').value = draft.text;
   if (keep()) history.replaceState(null, '', back);   // else the address goes on holding it
-  $('title').oninput = $('text').oninput = keep;
+  // without pan-pan: GitHub's own form, filled in by its address. GitHub drops the text of a longer address for a reader who has to sign in
+  // (the address is encoded once more then), so a longer text is copied, and the reader pastes it
+  var MOST = 7680, form = $('direct').href, long = false;
+  function direct() {
+    var start = form + '?title=' + encodeURIComponent($('title').value) + '&body=', whole = start + encodeURIComponent($('text').value);
+    long = encodeURIComponent(whole).length > MOST;
+    $('direct').href = long ? start + encodeURIComponent('(Paste your review here, in place of this line.)') : whole;
+    $('how').textContent = long ? 'The text is too long for a link, so it is copied when you press, and you paste it there.' : 'A new issue opens there with your text in it, and you submit it yourself.';
+  }
+  $('direct').onclick = function () {
+    if (!long) return;
+    navigator.clipboard.writeText($('text').value).then(function () { say('Copied. Paste it in the issue.'); },
+      function () { $('text').select(); say('The browser did not let the page copy. The text is selected: copy it, and paste it in the issue.', true); });
+  };
+  direct();
+  $('title').oninput = $('text').oninput = function () { keep(); direct(); say(''); };
   function say(text, bad) { $('said').textContent = text; $('said').className = bad ? 'bad' : ''; }
   function show() {
     $('go').textContent = me.login ? 'Send as a public issue' : 'Sign in with GitHub';
-    $('who').textContent = me.login ? 'Signed in as @' + me.login + '. ' : 'To send it you need a GitHub account. pan-pan only learns your name there, and can do nothing in your account.';
+    $('who').textContent = me.login ? 'Signed in as @' + me.login + '. ' : 'When you sign in, pan-pan learns only your GitHub name, and can do nothing in your account.';
     if (!me.login) return;
     var out = document.createElement('button'); out.type = 'button'; out.className = 'plain'; out.textContent = 'Sign out';
     out.onclick = function () { location.href = '/auth/logout?back=' + encodeURIComponent(back); };

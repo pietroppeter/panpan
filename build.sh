@@ -5,4 +5,6 @@ set -e
 cd "$(dirname "$0")"
 mkdir -p build
 nim c -d:release -d:ssl --threads:on --mm:orc -o:build/panpan src/panpan/server.nim
-nim r -f -d:release demo/demo.nim   # -f: the client is compiled at compile time, and nim r would reuse a stale build
+# The demo's program runs once, here, to write one page, so it is not optimised: gcc took longer on it than on the server.
+# -f: the client is compiled at compile time, and nim r would reuse a stale build
+nim r -f demo/demo.nim

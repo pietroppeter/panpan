@@ -39,6 +39,17 @@ const mock = http.createServer((req, res) => {
     await page.waitForSelector('#go:text("Sign in with GitHub")');
     ok(await page.inputValue('#text') === text && await page.inputValue('#title') === 'Review of “A page”', 'the review is there, whole');
     ok(page.url() === base + '/send/pages/', 'and no longer in the address'); await shot('1-sign-in');
+    // without signing in to pan-pan: GitHub's own form. This text is too long for a link, so it is copied
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await context.route('https://github.com/**', r => r.fulfill({ contentType: 'text/html', body: 'GitHub' }));
+    const direct = async () => { const [tab] = await Promise.all([context.waitForEvent('page'), page.click('#direct')]); await tab.waitForLoadState(); const u = new URL(tab.url()); await tab.close(); return u; };
+    const longer = await direct();
+    ok(longer.pathname === '/octo/reviews/issues/new' && /^\(Paste/.test(longer.searchParams.get('body')), 'a long text is not put in the address of GitHub\'s form');
+    await page.waitForSelector('#said:text("Copied")'); ok(await page.evaluate(() => navigator.clipboard.readText()) === text, 'it is copied, whole');
+    const words = '100% & "more" #2 è così\nA last line.'; await page.fill('#text', words); await shot('1-short');
+    const shorter = await direct();
+    ok(shorter.searchParams.get('body') === words && shorter.searchParams.get('title') === 'Review of “A page”', 'a short one is in GitHub\'s form already');
+    await page.fill('#text', text);
     ok((await fetch(base + '/api/send/pages', { method: 'POST', body: '{"text":"x"}' })).status === 401, 'nobody sends without signing in');
 
     await page.goto(base + '/auth/dev?as=reader&back=/send/pages/');
