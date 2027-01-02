@@ -24,7 +24,7 @@ a{color:var(--sign)}
 </style>
 </head>
 <body>
-<main data-site="{{site}}" data-repo="{{repo}}">
+<main data-site="{{site}}" data-repo="{{repo}}" data-pictures="{{pictures}}">
 <h1 id="head">Send your review</h1>
 <div id="empty" hidden><p>There is no review here yet. On a page of {{site}}, open the bubble with a star, write a comment and press <b>Send</b>.</p></div>
 <div id="form" hidden>
@@ -43,7 +43,7 @@ a{color:var(--sign)}
   var $ = function (id) { return document.getElementById(id); }, site = document.querySelector('main').dataset.site;
   // The pictures. The page that opened this one holds them, and no address can: this page says that it is ready, and gets them in a message.
   // They are kept in this browser while the reader signs in (localStorage has no room for them), and go to the server with the text.
-  var pictures = [], expected = 0;
+  var pictures = [], expected = 0, behind = 0;
   function store(mode, work) {
     return new Promise(function (ok, no) {
       var open = indexedDB.open('panpan-send', 1);
@@ -58,7 +58,7 @@ a{color:var(--sign)}
   function keepPictures() { return store('readwrite', function (s) { return pictures.length ? s.put(pictures, site) : s.delete(site); }).catch(function () {}); }
   function isPicture(p) { return p && typeof p.name === 'string' && typeof p.data === 'string' && /^data:image\/jpeg;base64,[A-Za-z0-9+\/=]+$/.test(p.data); }
   function showPictures() {
-    $('pictures').hidden = !pictures.length && !expected; $('pics').innerHTML = '';
+    $('pictures').hidden = !pictures.length && !expected && !behind; $('pics').innerHTML = '';
     pictures.forEach(function (p, i) {
       var li = document.createElement('li'), img = document.createElement('img'), x = document.createElement('button');
       img.src = p.data; img.alt = 'Picture ' + (i + 1); x.type = 'button'; x.innerHTML = '<span aria-hidden="true">×</span>'; x.setAttribute('aria-label', 'Leave picture ' + (i + 1) + ' out');
@@ -66,7 +66,8 @@ a{color:var(--sign)}
       li.append(img, x); $('pics').append(li);
     });
     $('picsaid').textContent = expected ? (expected === 1 ? 'Waiting for your picture' : 'Waiting for your ' + expected + ' pictures') + ' from the other tab. If nothing comes, go back to that tab for a moment.'
-      : pictures.length ? (pictures.length === 1 ? 'It goes into the issue, where anybody can see it.' : 'They go into the issue, where anybody can see them.') : '';
+      : pictures.length ? (pictures.length === 1 ? 'It goes into the issue, where anybody can see it.' : 'They go into the issue, where anybody can see them.')
+      : behind ? 'Pictures can\'t be sent from here yet. Paste yours into the issue after you send the text.' : '';
   }
   function askForPictures() {
     if (!expected || !window.opener) return;
@@ -87,7 +88,9 @@ a{color:var(--sign)}
   if (got.get('review')) {
     draft = { title: got.get('title') || 'Review', text: got.get('review') };
     expected = Math.min(Number(got.get('pictures')) || 0, 8);
-    if (!window.opener) expected = 0;
+    // no repository for pictures: the page that holds them is not asked, and tells the reader to paste them
+    behind = document.querySelector('main').dataset.pictures ? 0 : expected;
+    if (!window.opener || behind) expected = 0;
     keepPictures();   // the ones of an earlier review are not this one's
   } else try { draft = JSON.parse(localStorage.getItem(KEY)); } catch (e) {}
   if (draft && !got.get('review')) store('readonly', function (s) { return s.get(site); }).then(function (list) { if (list && list.length) { pictures = list; showPictures(); direct(); } }).catch(function () {});

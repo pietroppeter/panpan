@@ -15,9 +15,9 @@ const
   perReader* = 10        ## reviews in a day from one login
   perServer* = 100       ## and from everybody: the issues are opened in one person's name
 
-proc sendHtml*(site, repo: string): string =
-  ## Both come from the server's settings, never from the request.
-  sendPage.multiReplace(("{{site}}", site), ("{{repo}}", repo))
+proc sendHtml*(site, repo: string, pictures: bool): string =
+  ## All three come from the server's settings, never from the request.
+  sendPage.multiReplace(("{{site}}", site), ("{{repo}}", repo), ("{{pictures}}", if pictures: "1" else: ""))
 
 proc quietMentions*(text: string): string =
   ## "@name" in a review must not call that person from the token owner's account: an invisible space after the @ stops it.

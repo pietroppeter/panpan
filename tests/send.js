@@ -8,13 +8,24 @@ const shots = process.argv[3];
 const ok = (cond, what) => { if (!cond) throw new Error('✗ ' + what); console.log('✓ ' + what); };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const calls = [], hooks = [];
-let down = false;
+let down = false, noIssues = false, size = 0;
+const album = new Map(), media = '/repos/octo/media';   // the repository of the pictures: path -> { content, sha }
 const mock = http.createServer((req, res) => {
   let body = '';
   req.on('data', c => body += c);
   req.on('end', () => {
     if (req.url === '/hook') { hooks.push(JSON.parse(body)); return res.end('ok'); }
     if (down) { res.writeHead(503); return res.end('{}'); }
+    if (req.url.startsWith(media)) {
+      const at = decodeURIComponent(req.url.slice((media + '/contents/').length)), answer = (code, j) => { res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(j)); };
+      if (req.headers.authorization !== 'Bearer picstest') return answer(403, {});
+      if (req.method === 'GET') return answer(200, { size });
+      const j = JSON.parse(body);
+      if (req.method === 'PUT') { if (album.has(at)) return answer(422, {}); album.set(at, { content: j.content, sha: 'sha' + album.size });
+        return answer(201, { content: { sha: album.get(at).sha, download_url: 'https://raw.githubusercontent.com/octo/media/main/' + at } }); }
+      if (req.method === 'DELETE') { if (album.get(at)?.sha !== j.sha) return answer(409, {}); album.delete(at); return answer(200, {}); }
+    }
+    if (noIssues) { res.writeHead(503); return res.end('{}'); }
     calls.push({ url: req.url, auth: req.headers.authorization, body: JSON.parse(body) });
     res.writeHead(201, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({ number: calls.length, html_url: 'https://github.com/octo/reviews/issues/' + calls.length }));
@@ -25,7 +36,7 @@ const mock = http.createServer((req, res) => {
   await new Promise(r => mock.listen(8097, r));
   const data = fs.mkdtempSync(path.join(os.tmpdir(), 'pp-send-')), base = 'http://localhost:8096';
   const server = spawn(process.argv[2], [], { stdio: 'inherit', env: { ...process.env, PORT: '8096', PANPAN_DATA: data, PANPAN_DEV_LOGIN: '1',
-    PANPAN_REVIEWS: 'pages=octo/reviews', PANPAN_BLOCKED: 'Noisy', PANPAN_PICTURES_MB: '1', PANPAN_GITHUB_TOKEN: 'ghtest', PANPAN_GITHUB_API: 'http://localhost:8097', PANPAN_WEBHOOK: 'http://localhost:8097/hook' } });
+    PANPAN_REVIEWS: 'pages=octo/reviews', PANPAN_BLOCKED: 'Noisy', PANPAN_PICTURES: 'octo/media', PANPAN_PICTURES_TOKEN: 'picstest', PANPAN_PICTURES_MB: '1', PANPAN_GITHUB_TOKEN: 'ghtest', PANPAN_GITHUB_API: 'http://localhost:8097', PANPAN_WEBHOOK: 'http://localhost:8097/hook' } });
   const browser = await chromium.launch();
   try {
     await sleep(1500);
@@ -85,31 +96,31 @@ const mock = http.createServer((req, res) => {
     await tab.goto(base + '/auth/dev?as=painter&back=/send/pages/'); await tab.waitForFunction(() => document.querySelectorAll('#pics img').length === 3);
     ok(true, 'after signing in, they are still there'); if (shots) await tab.screenshot({ path: path.join(shots, 'send-4-pictures.png'), fullPage: true });
     await tab.click('#pics li:nth-child(2) button'); ok(await tab.locator('#pics img').count() === 2, 'one is left out');
-    const folder = path.join(data, 'pictures'), kept = () => fs.existsSync(folder) ? fs.readdirSync(folder) : [];
-    down = true; await tab.click('#go'); await tab.waitForSelector('#said.bad'); down = false;
-    ok(kept().length === 0 && await tab.locator('#pics img').count() === 2, 'GitHub does not answer: the server keeps none, the reader all');
+    noIssues = true; await tab.click('#go'); await tab.waitForSelector('#said.bad'); noIssues = false;
+    ok(album.size === 0 && await tab.locator('#pics img').count() === 2, 'GitHub does not open the issue: the pictures are deleted again, and the reader has them all');
     await tab.click('#go'); await tab.waitForSelector('#said a');
-    const shown = calls.at(-1).body.body, at = [...shown.matchAll(/!\[([^\]]*)\]\((http:\/\/localhost:8096(\/pictures\/[\w-]{32}\.jpg))\)/g)];
-    ok(at.length === 2 && kept().length === 2 && /review-1-2\.jpg\n\n!\[review-1-1\.jpg\]\([^)]*\)\n\n## 2\.[\s\S]*Screenshots: review-2-1\.jpg\n\n!\[review-2-1\.jpg\]/.test(shown), 'the issue shows each under its own comment');
-    const got = await fetch(base + at[0][3]);
-    ok(got.status === 200 && got.headers.get('content-type') === 'image/jpeg' && got.headers.get('x-content-type-options') === 'nosniff' &&
-      Buffer.from(await got.arrayBuffer()).equals(Buffer.from(jpeg.split(',')[1], 'base64')), 'anybody can get the picture, byte for byte');
-    const status = async p => (await fetch(base + p)).status;
-    ok(await status('/pictures/..%2freviews.jsonl') === 404 && await status('/pictures/../reviews.jsonl') === 404 && await status('/pictures/' + 'a'.repeat(32) + '.jpg') === 404, 'nothing else is read from the disk');
+    const shown = calls.at(-1).body.body, at = [...shown.matchAll(/!\[([^\]]*)\]\(https:\/\/raw\.githubusercontent\.com\/octo\/media\/main\/(pages\/\d{4}-\d\d-\d\d-[\w-]{12}\/[12]\.jpg)\)/g)];
+    ok(at.length === 2 && album.size === 2 && /review-1-2\.jpg\n\n!\[review-1-1\.jpg\]\([^)]*\)\n\n## 2\.[\s\S]*Screenshots: review-2-1\.jpg\n\n!\[review-2-1\.jpg\]/.test(shown), 'the issue shows each under its own comment');
+    ok(at.every(m => album.get(m[2]).content === jpeg.split(',')[1]), 'the repository has them, byte for byte'); ok(!fs.existsSync(path.join(data, 'pictures')), 'the server keeps none');
     const post = (url, body) => tab.evaluate(([u, b]) => fetch(u, { method: 'POST', body: JSON.stringify(b) }).then(r => r.status), [url, body]);
     const gif = 'data:image/jpeg;base64,' + Buffer.from('GIF89a').toString('base64'), big = 'data:image/jpeg;base64,' + Buffer.concat([Buffer.from([255, 216, 255]), Buffer.alloc(1.6e6), Buffer.from([255, 217])]).toString('base64');
     const before = calls.length;
     ok(await post('/api/send/pages', { text: 'x', pictures: [{ name: 'a.jpg', data: gif }] }) === 403 && await post('/api/send/pages', { text: 'x', pictures: [{ name: 'a.jpg', data: 'data:image/svg+xml;base64,AAAA' }] }) === 403, 'what is not a JPEG is refused');
     ok(await post('/api/send/pages', { text: 'x', pictures: [{ name: 'a.jpg', data: big }] }) === 403 && await post('/api/send/pages', { text: 'x', pictures: Array(9).fill({ name: 'a.jpg', data: jpeg }) }) === 403, 'so are one too large and nine');
-    const room = 1e6 - fs.statSync(path.join(folder, kept()[0])).size * 2 - 10; fs.writeFileSync(path.join(folder, 'filler.jpg'), Buffer.alloc(room));
-    ok(await post('/api/send/pages', { text: 'x', pictures: [{ name: 'a.jpg', data: jpeg }] }) === 403 && calls.length === before, 'when the folder is full, no more'); fs.unlinkSync(path.join(folder, 'filler.jpg'));
-    // the owner of the repository removes one
-    const file = path.basename(at[0][3]);
-    ok(await post('/api/pictures/remove', { file }) === 404 && kept().length === 2, 'the one who sent it is not the owner, and removes nothing');
-    await tab.goto(base + '/auth/dev?as=Octo&back=/pictures/'); ok(tab.url() === base + '/pictures/' && await tab.locator('li img').count() === 2, 'the owner sees them all');
-    if (shots) await tab.screenshot({ path: path.join(shots, 'send-5-owner.png') });
-    const mine = tab.locator(`li:has([data-file="${file}"]) button`); await mine.click(); await mine.click(); await tab.waitForFunction(() => document.querySelectorAll('li').length === 1);
-    ok(await status(at[0][3]) === 404 && kept().length === 1, 'a removed one is gone'); await tab.close(); await home.close();
+    size = 1001; ok(await post('/api/send/pages', { text: 'x', pictures: [{ name: 'a.jpg', data: jpeg }] }) === 403 && calls.length === before && album.size === 2, 'when the repository is full, no more'); size = 0;
+    await tab.close();
+    // a server with no repository for pictures does not ask for them
+    const plain = spawn(process.argv[2], [], { stdio: 'inherit', env: { ...process.env, PORT: '8095', PANPAN_DATA: data + '-plain', PANPAN_DEV_LOGIN: '1', PANPAN_REVIEWS: 'pages=octo/reviews', PANPAN_GITHUB_TOKEN: 'ghtest', PANPAN_GITHUB_API: 'http://localhost:8097' } });
+    try {
+      await sleep(1500);
+      const [other] = await Promise.all([context.waitForEvent('page'), home.evaluate(([url]) => { window.asked = 0; addEventListener('message', () => window.asked++); document.querySelector('button').onclick = () => window.open(url, '_blank'); document.querySelector('button').click(); },
+        ['http://localhost:8095/send/pages/#title=x&review=Look&pictures=2'])]);
+      await other.waitForSelector('#picsaid:text("Paste yours into the issue")'); await sleep(300);
+      ok(await home.evaluate(() => window.asked) === 0, 'without a repository for pictures, the reader is told to paste them'); if (shots) await other.screenshot({ path: path.join(shots, 'send-5-none.png') });
+      await other.goto('http://localhost:8095/auth/dev?as=painter&back=/send/pages/');
+      ok(await other.evaluate(j => fetch('/api/send/pages', { method: 'POST', body: JSON.stringify({ text: 'x', pictures: [{ name: 'a.jpg', data: j }] }) }).then(r => r.status), jpeg) === 403, 'and sending one anyway is refused'); await other.close();
+    } finally { plain.kill(); }
+    await home.close();
 
     await page.goto(base + '/auth/dev?as=reader&back=/send/pages/');
     const send = (body, site = 'pages') => page.evaluate(([b, s]) => fetch('/api/send/' + s, { method: 'POST', body: JSON.stringify(b) }).then(r => r.status), [body, site]);

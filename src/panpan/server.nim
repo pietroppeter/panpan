@@ -10,7 +10,6 @@
 ##   PANPAN_DEV_LOGIN=1 ./panpan     # local: /auth/dev?as=login, no GitHub
 import std/[os, strutils, json, locks, tables, times, sysrand, uri, base64]
 import std/httpclient except HttpHeaders
-from std/xmltree import nil
 import pkg/mummy
 import store, mcp, issues, reviews, pictures
 
@@ -30,8 +29,6 @@ proc setting(name: string, default = ""): string =
 let
   dataDir = absolutePath(setting("DATA", "data"))
   pagesDir = dataDir / "pages"
-  picturesDir = dataDir / "pictures"
-  picturesRoom = setting("PICTURES_MB", "500").parseBiggestInt * 1_000_000
   port = getEnv("PORT", "8080").parseInt
   address = getEnv("HOST", "0.0.0.0")  # Mummy defaults to localhost, unreachable from outside a container
   devLogin = setting("DEV_LOGIN") == "1"
@@ -42,6 +39,7 @@ let
   issueToken = setting("GITHUB_TOKEN")
   githubApi = setting("GITHUB_API", "https://api.github.com")   # tests point it at a mock
   issuesFile = dataDir / "issues.json"
+  album = Album(api: githubApi, token: setting("PICTURES_TOKEN"), repo: setting("PICTURES"), limit: setting("PICTURES_MB", "500").parseInt)
   reviewRepos = parseRepos(setting("REVIEWS"))   # site -> repo where reviews from its pages become issues
   blocked = setting("BLOCKED").toLowerAscii.split(',')   # logins that may not send one
 
@@ -56,6 +54,7 @@ var
   issueOf: Table[string, IssueRef]     # thread key -> its issue
   keyOf: Table[int, string]           # seq of a thread's first event -> thread key
   issueJobs: Channel[Job]
+  albumLock: Lock                      # one picture at a time goes to GitHub
   reviewCount: Counter                 # reviews of the last day, by login
   handlers: Table[string, JsonNode]   # page -> {label, url, by, at}: who answers taps on it
 for pair in setting("AGENTS").split(','):
@@ -272,7 +271,7 @@ proc githubLogin(code, redirectUri: string): string =
                               "Accept": "application/vnd.github+json"})
   parseJson(c.getContent("https://api.github.com/user")){"login"}.getStr
 
-proc sendReview(site, who, title, text: string, sent: seq[Picture], url: string): IssueRef =
+proc sendReview(site, who, title, text: string, sent: seq[Picture]): IssueRef =
   ## opens the issue while the reader waits, so that they get its link, or learn that it was not sent
   {.cast(gcsafe).}:
     if text.strip == "": raise newException(RuleError, "the review is empty")
@@ -283,11 +282,13 @@ proc sendReview(site, who, title, text: string, sent: seq[Picture], url: string)
     let name = (if title.strip == "": "Review" else: title.strip.splitLines[0])
     var pictures = sent
     try:
-      withLock st.lock: picturesDir.keep(pictures, picturesRoom, token)
-      result = openIssue(githubApi, issueToken, reviewRepos[site], quietMentions(name), reviewBody(who, text).withPictures(pictures, url))
+      if pictures.len > 0:
+        withLock albumLock: album.keep(site, token()[0 ..< 12], pictures)
+      result = openIssue(githubApi, issueToken, reviewRepos[site], quietMentions(name), reviewBody(who, text).withPictures(pictures))
     except CatchableError as e:
       withLock st.lock: reviewCount.giveBack(who)
-      picturesDir.drop(pictures)
+      if pictures.len > 0:
+        withLock albumLock: album.drop(pictures)
       if e of RuleError: raise
       echo "review for ", site, " failed: ", e.msg
       raise newException(IOError, "GitHub did not take it")
@@ -295,7 +296,7 @@ proc sendReview(site, who, title, text: string, sent: seq[Picture], url: string)
                   "at": now().utc.format("yyyy-MM-dd'T'HH:mm:ss'Z'")}
     if pictures.len > 0:
       note["pictures"] = newJArray()
-      for p in pictures: note["pictures"].add %p.file
+      for p in pictures: note["pictures"].add %p.path
     withLock st.lock:
       let f = open(dataDir / "reviews.jsonl", fmAppend)   # who sent what and when; the text is in the issue
       f.writeLine $note
@@ -308,22 +309,6 @@ proc sendReview(site, who, title, text: string, sent: seq[Picture], url: string)
         discard c.postContent(webhook, $note)
       except CatchableError as err: echo "webhook failed: ", err.msg
 
-proc ownsSite(who, site: string): bool =
-  ## The owner of the repository where a site's reviews go, or somebody who decides on that site's pages.
-  {.cast(gcsafe).}:
-    who != "" and reviewRepos.hasKey(site) and
-      (reviewRepos[site].split('/')[0].cmpIgnoreCase(who) == 0 or st.roleOf(site, who) == rDecider)
-
-proc sentPictures(who: string): seq[(string, JsonNode)] =
-  ## The pictures of the sites that `who` owns, the newest first, each with its review's line of reviews.jsonl.
-  let log = dataDir / "reviews.jsonl"
-  if not fileExists(log): return
-  for line in lines(log):
-    let note = parseJson(line)
-    if note.hasKey("pictures") and ownsSite(who, note["site"].getStr):
-      for p in note["pictures"]:
-        if fileExists(picturesDir / p.getStr): result.insert((p.getStr, note), 0)
-
 proc startSession(req: Request, who, back: string) =
   {.cast(gcsafe).}:
     let t = token()
@@ -332,7 +317,6 @@ proc startSession(req: Request, who, back: string) =
                  (if req.headers["X-Forwarded-Proto"] == "https": "; Secure" else: ""))
 
 proc safeBack(p: string): string =
-  if p == "/pictures/": return p
   for start in ["/p/", "/send/"]:
     if p.startsWith(start) and validPage(p[start.len..^1].strip(chars = {'/'})): return p
   "/"
@@ -382,7 +366,7 @@ proc handlerImpl(req: Request) =
         h["Cache-Control"] = "no-store"
         h["Referrer-Policy"] = "no-referrer"
         h["Content-Security-Policy"] = "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; frame-ancestors 'none'"   # no other site can hide it under its own buttons
-        req.respond(200, h, withIcon(sendHtml(site, reviewRepos[site])))
+        req.respond(200, h, withIcon(sendHtml(site, reviewRepos[site], album.isOpen)))
     elif path.startsWith("/api/send/"):
       let site = pageName(path, "/api/send/")
       if req.httpMethod != "POST": req.fail(405, "POST only"); return
@@ -391,43 +375,8 @@ proc handlerImpl(req: Request) =
       {.cast(gcsafe).}:
         if not reviewRepos.hasKey(site) or issueToken == "": req.fail(404, "no such site"); return
       let j = parseJson(req.body)
-      let url = (if setting("URL") != "": setting("URL").strip(leading = false, chars = {'/'}) else: req.hostUrl)
-      let made = sendReview(site, who, firstLetters(j{"title"}.getStr, maxTitle), j{"text"}.getStr, readPictures(j{"pictures"}), url)
+      let made = sendReview(site, who, firstLetters(j{"title"}.getStr, maxTitle), j{"text"}.getStr, readPictures(j{"pictures"}))
       req.jsonReply(%*{"number": made.number, "url": made.url})
-
-    # the pictures of reviews (pictures.nim)
-    elif path == "/pictures/":
-      let who = req.login
-      if who == "": req.redirect("/auth/login?back=/pictures/"); return
-      var items = ""
-      for (file, note) in sentPictures(who):
-        items.add "<li><a href=\"/pictures/" & file & "\"><img loading=\"lazy\" alt=\"\" src=\"/pictures/" & file & "\"></a><p>Sent by @" & xmltree.escape(note["who"].getStr) &
-          " on " & note["at"].getStr[0 ..< 10] & ", <a href=\"" & xmltree.escape(note["url"].getStr) & "\">the issue</a></p><button type=\"button\" data-file=\"" & file & "\">Remove</button></li>"
-      if items == "": items = "<li>There are none on the sites of @" & xmltree.escape(who) & ".</li>"
-      var h: HttpHeaders
-      h["Content-Type"] = "text/html; charset=utf-8"
-      h["Cache-Control"] = "no-store"
-      h["Content-Security-Policy"] = "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; img-src 'self'; frame-ancestors 'none'"
-      req.respond(200, h, withIcon(picturesHtml(items)))
-    elif path.startsWith("/pictures/"):
-      let file = path["/pictures/".len .. ^1]
-      if not validFile(file) or not fileExists(picturesDir / file): req.fail(404, "no such picture"); return
-      var h: HttpHeaders
-      h["Content-Type"] = "image/jpeg"
-      h["Cache-Control"] = "public, max-age=86400"    # a day, so that a removed one is soon gone
-      h["X-Content-Type-Options"] = "nosniff"
-      h["Content-Security-Policy"] = "default-src 'none'; sandbox"
-      req.respond(200, h, readFile(picturesDir / file))
-    elif path == "/api/pictures/remove":
-      if req.httpMethod != "POST": req.fail(405, "POST only"); return
-      let who = req.login
-      if who == "": req.fail(401, "sign in first"); return
-      let file = parseJson(req.body){"file"}.getStr
-      for (known, _) in sentPictures(who):
-        if known == file:
-          removeFile(picturesDir / file)
-          req.jsonReply(%*{"removed": file}); return
-      req.fail(404, "no such picture")
 
     # people: who am I, what happened on a page, do something
     elif path == "/api/me":
@@ -560,5 +509,6 @@ when isMainModule:
   var worker: Thread[void]
   createThread(worker, issueWorker)
   if issueRepos.len > 0: echo "reviews become issues in: ", issueRepos
-  if reviewRepos.len > 0: echo "reviews sent from other sites go to: ", reviewRepos, (if issueToken == "": " (off: no PANPAN_GITHUB_TOKEN)" else: "")
+  initLock(albumLock)
+  if reviewRepos.len > 0: echo "reviews sent from other sites go to: ", reviewRepos, (if issueToken == "": " (off: no PANPAN_GITHUB_TOKEN)" else: ""), (if album.isOpen: ", their pictures to " & album.repo else: ", without pictures")
   newServer(handler, wsHandler, workerThreads = 16, maxBodyLen = maxRequest).serve(Port(port), address)
